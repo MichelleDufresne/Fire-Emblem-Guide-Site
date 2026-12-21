@@ -1,0 +1,34 @@
+# Local journals and exported backups
+**/Saves/
+**/autosave*.json
+**/Fire-Emblem_*.json
+**/emblem-journal*.json
+**/fortunes-weave.json
+**/three-houses.json
+**/*backup*.json
+**/Private-Journals*
+*.zip
+*.tar.gz
+
+# Desktop builds, caches and local settings
+/app/
+/desktop-app/
+/release/
+/desktop/bin/
+/desktop/obj/
+*.pdb
+*.user
+*.suo
+*.log
+*.tmp
+*.WebView2/
+.vs/
+.vscode/
+.idea/
+.openai/
+.env*
+node_modules/
+__pycache__/
+*.lnk
+Thumbs.db
+.DS_Store

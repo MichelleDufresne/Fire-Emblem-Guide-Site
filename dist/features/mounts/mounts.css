@@ -1,0 +1,55 @@
+.ride-badge{display:inline-flex;align-items:center;gap:4px;width:fit-content;max-width:100%;padding:2px 5px;border:1px solid #d5dfeb;border-radius:4px;font-size:9px;font-weight:600;line-height:1.4;background:#f1f5fa;color:#6b7e95;white-space:normal}
+.ride-badge i{font-style:normal;font-size:11px}
+.ride-rare{background:#faf5e8;border-color:#e4d4a9;color:#95722d}
+.ride-standard{background:#eff7f2;border-color:#c5dfd2;color:#3b806c}
+.ride-mixed{background:#f1eff9;border-color:#d8d0ea;color:#7a659d}
+.ride-exclusive,.ride-special{background:#eef3fc;border-color:#c8d6ee;color:#5574a3}
+.ride-description{font-size:11px;line-height:1.55;color:#6c8297;margin:8px 0}
+.ride-identity{display:flex;align-items:center;flex-wrap:wrap;gap:7px;font-size:11px;color:#546e84}
+.ride-preview{display:flex;align-items:center;gap:10px}
+.ride-preview>img{width:40px;height:40px;object-fit:contain;flex-shrink:0}
+.ride-preview>div{display:grid;gap:4px;min-width:0}
+.ride-preview strong{font-size:13px;color:#34516e}
+.ride-preview>div>span:not(.ride-badge){font-size:10px;color:#768ba0}
+.ride-bonus-line{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px;font-size:10px;line-height:1.5}
+.ride-bonus-line>b{font-size:9px;color:#8091a5;min-width:35px;font-weight:500}
+.ride-stat{display:inline-flex;align-items:center;gap:4px;padding:2px 4px;border-radius:4px;background:color-mix(in srgb,var(--ride-stat) 7%,white);color:var(--ride-stat);font-size:9px;line-height:1.4;white-space:nowrap}
+.ride-stat b{font-weight:650}
+.ride-stat,.ride-table tbody tr{--ride-stat:var(--stat)}.ride-stat-9,.ride-table tr.ride-stat-9{--ride-stat:#458877}.ride-stat-10,.ride-table tr.ride-stat-10{--ride-stat:#6d829a}
+.ride-zero{color:#93a0b0;font-size:10px}
+.ride-bond-selector{display:flex;gap:8px;align-items:center;margin:12px 0 9px;font-size:11px;color:#536f8c}
+.ride-bond-selector>strong{font-weight:600;white-space:nowrap}
+.ride-bond-selector>div{display:flex;gap:4px;flex:1}
+.ride-bond-selector button{flex:1;padding:5px 0;border:1px solid #cddbed;border-radius:5px;background:#fff;color:#6d8299;font-size:10px}
+.ride-bond-selector button.active{color:#fff;background:#5870ac;border-color:#5870ac}
+.ride-table-wrap{border:1px solid #d9e3ee;border-radius:7px;overflow:hidden}
+.ride-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:10px;font-variant-numeric:tabular-nums;white-space:normal}
+.ride-table thead{background:#edf3f8;color:#75899d}
+.ride-table th,.ride-table td{padding:5px 7px;text-align:right;border-bottom:1px solid #edf1f6;font-size:10px;font-weight:500;line-height:1.3;letter-spacing:0;text-transform:none}
+.ride-table thead th{font-size:9px;font-weight:600}
+.ride-table th:first-child{text-align:left;width:30%}
+.ride-table tbody th{color:var(--ride-stat);background:#fff}
+.ride-table td{color:var(--ride-stat);background:color-mix(in srgb,var(--ride-stat) 4%,white);font-weight:600}
+.ride-table tr:last-child>*{border-bottom:0}
+.ride-table .ride-negative{color:#be5a70}
+.ride-care{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;font-size:10px;color:#8594a5}
+.ride-care>span{display:grid;gap:3px}
+.ride-care b{color:#607f76;font-weight:550}
+.mount-option-card{border:1px solid #d6e1ed;border-radius:9px;background:#fff;overflow:hidden;flex-shrink:0}
+.mount-option-card .mount-option{border:0;border-radius:0;padding:10px;align-items:flex-start}
+.mount-option-card .mount-option.selected{box-shadow:inset 3px 0 #94aade}
+.mount-option-card .mount-option>img{width:34px;height:34px;margin-top:2px}
+.mount-more{border-top:1px solid #e6edf4}
+.mount-more>summary{padding:6px 10px;font-size:10px;color:#6a82a3;cursor:pointer}
+.mount-more[open]>summary{background:#f5f8fc}
+.mount-more .ride-details{padding:9px 11px}
+.mount-more .ride-identity{display:none}
+.mount-drawer #mount-rarity-filter{padding:7px 9px;font-size:11px;color:#617b98;border:1px solid #d5e0ee;border-radius:7px;background:#fff}
+.mount-drawer .mount-preview-summary{gap:6px;padding:11px;min-height:50px;max-height:min(200px,23vh);overflow:auto}
+.mount-drawer .mount-preview-summary .ride-description{margin:2px 0}
+.mount-drawer .class-picker{gap:10px}
+.mount-drawer .mount-bonds button{padding:6px 0}
+.mount-drawer .mount-context{padding:9px}
+.mount-drawer .mount-context strong{font-size:12px}
+.mount-drawer .mount-context small{font-size:10px}
+@media(max-height:700px){.mount-drawer .class-picker{gap:7px}.mount-drawer .mount-preview-summary{max-height:100px}.mount-drawer .mount-context{padding:6px}.mount-drawer .mount-context img{width:26px;height:26px}.mount-drawer .picker-search{padding:8px 10px}.mount-drawer .drawer-heading{padding-block:14px}}
