@@ -5,8 +5,15 @@ const defaults = { route: 'leda', view: 'world', visited: [], notes: {}, camera:
 const sessions = new WeakMap();
 const snapshot = state => structuredClone({ visited: state.visited, completed: state.completed, notes: state.notes, tracked: state.tracked });
 
-export function createMapStore({ storage = globalThis.localStorage, undo = history } = {}) {
+export function createMapStore({ storage = globalThis.localStorage, undo = history, supplies = false } = {}) {
   const state = { ...structuredClone(defaults), ...JSON.parse(storage.getItem(key) || '{}') };
+  // Both screens share progress. Opening the fixed guide must leave the atlas
+  // on the route, layer and tab the player was browsing.
+  const atlas = supplies && { route: state.route, view: state.view, tab: state.tab };
+  if (supplies) Object.assign(state, { route: 'theodora', view: 'world', tab: 'supplies' });
+  function write() {
+    storage.setItem(key, JSON.stringify(atlas ? { ...state, ...atlas } : state));
+  }
   const visited = new Set(state.visited);
   const completed = new Set(state.completed);
   if (!sessions.has(undo)) sessions.set(undo, new Set());
@@ -25,7 +32,7 @@ export function createMapStore({ storage = globalThis.localStorage, undo = histo
     clearTimeout(timer);
     clearTimeout(cameraTimer);
     capture();
-    storage.setItem(key, JSON.stringify(state));
+    write();
     if (storage === globalThis.localStorage) globalThis.window?.dispatchEvent?.(new Event('map-saved'));
   }
   function scheduleSave(mergeKey = '') {
@@ -33,9 +40,9 @@ export function createMapStore({ storage = globalThis.localStorage, undo = histo
     clearTimeout(timer);
     timer = setTimeout(save, 180);
   }
-  function scheduleCameraSave() {
+  function scheduleViewSave() {
     clearTimeout(cameraTimer);
-    cameraTimer = setTimeout(() => storage.setItem(key, JSON.stringify(state)), 300);
+    cameraTimer = setTimeout(write, 140);
   }
   function toggle(set, id) { set.has(id) ? set.delete(id) : set.add(id); save(); }
   function restore(data) {
@@ -46,6 +53,6 @@ export function createMapStore({ storage = globalThis.localStorage, undo = histo
     api.onRestore?.();
   }
   active.add(restore);
-  const api = { state, visited, completed, save, scheduleSave, scheduleCameraSave, toggle, destroy() { save(); active.delete(restore); } };
+  const api = { state, visited, completed, save, scheduleSave, scheduleViewSave, scheduleCameraSave: scheduleViewSave, toggle, destroy() { save(); active.delete(restore); } };
   return api;
 }

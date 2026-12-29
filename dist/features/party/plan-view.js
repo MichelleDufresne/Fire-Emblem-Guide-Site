@@ -51,11 +51,21 @@ export function linkedPlansHTML(state, partyId, ui) {
 }
 
 export function planLinkChoicesHTML(state, partyId, ui) {
-  const { esc, portrait, characterName, routeLabel } = ui;
   const selected = new Set(linkedPlans(state, partyId).map(plan => plan.id));
+  return planChoicesHTML(state, selected, ui);
+}
+
+export function planChoicesHTML(state, selected, ui, showGroup = false) {
+  const { esc, portrait, characterName, routeLabel } = ui;
+  const names = new Map(state.planGroups?.map(group => [group.id, group.name]));
   return state.plans.map(plan => {
-    const groups = planActionGroups(plan), skips = groups.reduce((sum, group) => sum + group.skips, 0), changes = groups.reduce((sum, group) => sum + group.classChanges, 0);
     const name = characterName(plan.characterId), route = plan.route ? routeLabel(plan.route) : '';
-    return `<label class="plan-link-option" data-plan-link-option data-search="${esc(`${plan.name} ${name} ${route}`.toLocaleLowerCase())}"><input type="checkbox" name="planId" value="${esc(plan.id)}" ${selected.has(plan.id) ? 'checked' : ''}>${portrait(plan.characterId)}<span><strong>${esc(plan.name)}</strong><small>${esc(name)} · Lv. ${plan.level} → ${plan.targetLevel}${route ? ' · ' + esc(route) : ''}</small></span><span class="plan-link-skip-count">${actionCounts(changes, skips)}</span></label>`;
+    const groupName = names.get(plan.planGroupId) || 'Ungrouped';
+    let detail = esc(groupName);
+    if (!showGroup) {
+      const groups = planActionGroups(plan), skips = groups.reduce((sum, group) => sum + group.skips, 0), changes = groups.reduce((sum, group) => sum + group.classChanges, 0);
+      detail = actionCounts(changes, skips);
+    }
+    return `<label class="plan-link-option" data-plan-link-option data-search="${esc(`${plan.name} ${name} ${route} ${groupName}`.toLocaleLowerCase())}"><input type="checkbox" name="planId" value="${esc(plan.id)}" ${selected.has(plan.id) ? 'checked' : ''}>${portrait(plan.characterId)}<span><strong>${esc(plan.name)}</strong><small>${esc(name)} · Lv. ${plan.level} → ${plan.targetLevel}${route ? ' · ' + esc(route) : ''}</small></span><span class="plan-link-skip-count">${detail}</span></label>`;
   }).join('');
 }

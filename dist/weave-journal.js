@@ -3,7 +3,7 @@ import { characters, classes } from './data.js';
 export function freshJournal() {
   return {
     lists:[{id:'party', name:'My party'}], activeList:'party', page:'party',
-    people:[], entries:[], groups:[], plans:[], growth:{}, activeGrowth:characters[0].id
+    people:[], entries:[], groups:[], plans:[], planGroups:[], growth:{}, activeGrowth:characters[0].id
   };
 }
 
@@ -24,7 +24,11 @@ export function validateJournal({journal:j,map}) {
     || !j.people.every(p => text(p.name) && [p.level,p.target].every(v => v==null || v==='' || level(v))) || !j.entries.every(e => text(e.text))
     || (j.quickCharacters != null && !Array.isArray(j.quickCharacters))
     || (j.licenseSupply != null && !record(j.licenseSupply))) invalid();
+  const planGroups = j.planGroups ?? [];
+  if(!hasIds(planGroups) || !planGroups.every(group => text(group.name) && group.name.trim())) invalid();
+  const groupIds = new Set(planGroups.map(group => group.id));
   for(const p of j.plans ?? []) {
+    if(p.planGroupId != null && !groupIds.has(p.planGroupId)) invalid();
     if(!text(p.name) || !characterIds.has(p.characterId) || !classIds.has(p.classId) || !stats(p.stats)
       || !level(p.level) || !level(p.targetLevel) || !Array.isArray(p.steps) || !p.steps.every(record)) invalid();
   }
@@ -33,7 +37,7 @@ export function validateJournal({journal:j,map}) {
       || !g.observations.every(stats)) invalid();
   }
   if(!characterIds.has(j.activeGrowth)) j.activeGrowth=characters[0].id;
-  if(!['party','map','seed','plan','recruitment'].includes(j.page)) j.page='party';
+  if(!['party','map','supplies','seed','plan','recruitment'].includes(j.page)) j.page='party';
   if(map!=null && (!record(map) || !Array.isArray(map.visited) || !map.visited.every(text)
     || !Array.isArray(map.completed) || !map.completed.every(text) || !record(map.notes)
     || !Object.values(map.notes).every(text) || (map.camera != null && !record(map.camera))

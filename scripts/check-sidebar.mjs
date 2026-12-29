@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createSidebarState } from '../dist/features/sidebar-state.js';
 
 // Run in a separate process so these browser stand-ins stay local to this check.
 const weave='fortunes-weave', houses='three-houses';
@@ -53,3 +54,43 @@ assert.equal(scroll.scrollTop,360,'Reveal only the missing 17px at 85% zoom');
 show(66,110);
 assert.equal(scroll.scrollTop,320);
 console.log('Sidebar checks passed for default game, Anna, stable navigation and scroll at 85% zoom.');
+
+const journal={activeList:'a',lists:[{id:'a'},{id:'b'}],planGroups:[{id:'one'},{id:'two'}]};
+let saved=null, changes=0;
+const storage={getItem:()=>saved,setItem(key,value){changes++;saved=value}};
+const reopen=()=>createSidebarState(journal,storage);
+let layout=reopen();
+assert.deepEqual([...layout.expandedParties],['a']);
+assert.equal(layout.collapsedSections.size,0);
+layout.expandedParties.clear();
+for(const id of ['plans','lists','group-one','group-'])layout.collapsedSections.add(id);
+layout.persist(null);
+layout=reopen();
+assert.equal(layout.planParty,null,'Keep the selection in the plan list');
+assert.equal(layout.expandedParties.size,0,'Do not reopen the active party');
+assert.deepEqual([...layout.collapsedSections],['plans','lists','group-one','group-']);
+layout.persist(null);
+assert.equal(changes,1,'Re-rendering an unchanged sidebar should not write again');
+layout.expandedParties.add('b');
+layout.collapsedSections.delete('lists');
+layout.persist('b');
+layout=reopen();
+assert.equal(layout.planParty,'b');
+assert.deepEqual([...layout.expandedParties],['b']);
+assert.deepEqual([...layout.collapsedSections],['plans','group-one','group-']);
+journal.planGroups.shift();
+journal.lists.pop();
+layout=reopen();
+assert.equal(layout.planParty,'a');
+assert.equal(layout.expandedParties.size,0);
+assert.deepEqual([...layout.collapsedSections],['plans','group-']);
+for(const value of ['{', '{"expandedParties":"bad","collapsedSections":[42]}']){
+  saved=value;
+  assert.deepEqual([...reopen().expandedParties],['a']);
+  assert.equal(reopen().collapsedSections.size,0);
+}
+const blocked=createSidebarState(journal,{getItem(){throw Error()},setItem(){throw Error()}});
+blocked.collapsedSections.add('lists');
+blocked.persist('a');
+assert.ok(blocked.collapsedSections.has('lists'));
+console.log('Weave sidebar restoration passed for nested groups, closed parties, deleted IDs and unavailable preferences.');

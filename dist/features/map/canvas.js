@@ -1,5 +1,5 @@
-import { layoutMapLabels, mapMarkerScale } from './labels.js';
-import { nativeMapScale, zoomMapCamera } from './camera.js';
+import { layoutMapLabels, mapMarkerScale, overlaps } from './labels.js';
+import { fitMapPoints, nativeMapScale, zoomMapCamera } from './camera.js';
 
 const images = new Map();
 const routes = new Map();
@@ -33,6 +33,13 @@ export function createMapCanvas(stage, types, onSelect, onCamera) {
   const scaleLabel = stage.querySelector('[data-map-scale]');
   let width = 0, height = 0, scale = 1, x = 0, y = 0, worldWidth = 3072, worldHeight = 2239;
   let terrain, roads, icons = [], pins = [], selectedId, highlights = new Map(), visited = new Set(), badges = new Map();
+  let sourceMode = false;
+  const landmarks = new Set(['City', 'Settlement', 'Posthouse', 'Checkpoint', 'Fortress']);
+  function visible(pin) {
+    // Leave landmarks for orientation at close range without crowding the overview.
+    return !sourceMode || highlights.has(pin.id) || selectedId === pin.id ||
+      (scale >= .85 && landmarks.has(types[pin.type].name));
+  }
   let renderedLabels = [], drawOrder = [], obstacles = [], boundsDirty = true, baseDirty = true, lastBaseCamera;
   const textWidths = new Map();
   const overlays = [...stage.querySelectorAll('.map-details, .map-controls, .map-tracker, .map-compass')];
@@ -85,7 +92,7 @@ export function createMapCanvas(stage, types, onSelect, onCamera) {
     ({ x, y, scale } = zoomMapCamera(camera(), factor, { x: cx, y: cy }, Math.min(fitScale() * .96, nativeScale(), scale), Math.max(5, nativeScale())));
     schedule();
   }
-  function locate(event) {
+  function pointerPosition(event) {
     const rect = canvas.getBoundingClientRect();
     return [(event.clientX - rect.left) * width / rect.width, (event.clientY - rect.top) * height / rect.height];
   }
@@ -93,6 +100,7 @@ export function createMapCanvas(stage, types, onSelect, onCamera) {
     let closest = null, distance = Infinity;
     const magnification = markerScale();
     for (const pin of pins) {
+      if (!visible(pin)) continue;
       const d = Math.hypot(pin.x * scale + x - px, pin.y * scale + y - py);
       if (d <= markerRadius * magnification + 4 && d < distance) { closest = pin; distance = d; }
     }
@@ -112,6 +120,48 @@ export function createMapCanvas(stage, types, onSelect, onCamera) {
         top: (box.top - rect.top) * height / rect.height, bottom: (box.bottom - rect.top) * height / rect.height };
     });
     return obstacles;
+  }
+  function unobstructedArea() {
+    // A detail panel may just have opened, before its resize observer fires.
+    boundsDirty = true;
+    let spaces = [{ left: 0, top: 0, right: width, bottom: height }];
+    for (const panel of overlayBounds()) {
+      spaces = spaces.flatMap(box => {
+        if (!overlaps(box, panel)) return [box];
+        return [
+          { ...box, right: panel.left }, { ...box, left: panel.right },
+          { ...box, bottom: panel.top }, { ...box, top: panel.bottom }
+        ].filter(area => area.right > area.left && area.bottom > area.top);
+      });
+    }
+    if (!spaces.length) return;
+    // Prefer a clear area large enough for the highlighted marker over a long, thin strip.
+    const diameter = 2 * (markerRadius * markerScale() + 8);
+    const room = box => Math.min(diameter, box.right - box.left, box.bottom - box.top);
+    const area = box => (box.right - box.left) * (box.bottom - box.top);
+    return spaces.sort((a, b) => room(b) - room(a) || area(b) - area(a))[0];
+  }
+  function locate(pin) {
+    if (!Number.isFinite(pin?.x) || !Number.isFinite(pin?.y) || !width || !height) return;
+    const target = unobstructedArea();
+    if (!target) return;
+    clearHover();
+    scale = Math.max(scale, 1.5);
+    x = (target.left + target.right) / 2 - pin.x * scale;
+    y = (target.top + target.bottom) / 2 - pin.y * scale;
+    schedule(); remember();
+  }
+  function fitSources() {
+    const points = pins.filter(pin => highlights.has(pin.id));
+    if (points.length === 1) return locate(points[0]);
+    const target = unobstructedArea();
+    if (!points.length || !target) return;
+    const fit = fitMapPoints(points, target.right - target.left, target.bottom - target.top);
+    clearHover();
+    x = fit.x + target.left;
+    y = fit.y + target.top;
+    scale = fit.scale;
+    schedule(); remember();
   }
   function drawBase() {
     if (!baseDirty && lastBaseCamera?.x === x && lastBaseCamera.y === y && lastBaseCamera.scale === scale) return;
@@ -140,6 +190,7 @@ export function createMapCanvas(stage, types, onSelect, onCamera) {
     const magnification = markerScale();
     const radius = markerRadius * magnification;
     for (const pin of drawOrder) {
+      if (!visible(pin)) continue;
       const px = pin.x * scale + x, py = pin.y * scale + y;
       const margin = radius + 4;
       if (px < -margin || py < -margin || px > width + margin || py > height + margin) continue;
@@ -221,12 +272,12 @@ export function createMapCanvas(stage, types, onSelect, onCamera) {
   }
   canvas.onpointerdown = event => {
     if (event.button !== 0) return;
-    const [px, py] = locate(event);
+    const [px, py] = pointerPosition(event);
     drag = { px, py, x, y, pin: hit(px, py), moved: false };
     canvas.setPointerCapture(event.pointerId); canvas.classList.add('panning'); clearHover(); schedule();
   };
   canvas.onpointermove = event => {
-    const [px, py] = locate(event);
+    const [px, py] = pointerPosition(event);
     if (drag) {
       if (Math.hypot(px - drag.px, py - drag.py) > 4) drag.moved = true;
       x = drag.x + px - drag.px; y = drag.y + py - drag.py; schedule(); return;
@@ -249,8 +300,8 @@ export function createMapCanvas(stage, types, onSelect, onCamera) {
   };
   canvas.onpointercancel = () => { drag = null; canvas.classList.remove('panning'); };
   canvas.onpointerleave = () => { clearHover(); schedule(); };
-  canvas.addEventListener('wheel', event => { event.preventDefault(); zoom(Math.exp(-event.deltaY * .0015), ...locate(event)); remember(); }, { passive: false });
-  canvas.oncontextmenu = event => { event.preventDefault(); const pin = hit(...locate(event)); if (pin) onSelect(pin); };
+  canvas.addEventListener('wheel', event => { event.preventDefault(); zoom(Math.exp(-event.deltaY * .0015), ...pointerPosition(event)); remember(); }, { passive: false });
+  canvas.oncontextmenu = event => { event.preventDefault(); const pin = hit(...pointerPosition(event)); if (pin) onSelect(pin); };
   canvas.onkeydown = event => {
     if (event.ctrlKey || event.metaKey) return;
     if (!['+', '=', '-', '0', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
@@ -271,11 +322,17 @@ export function createMapCanvas(stage, types, onSelect, onCamera) {
   window.addEventListener('focus', redrawOnFocus);
   window.addEventListener('resize', resize);
   return {
-    setMap, camera,
+    setMap, camera, locate, fitSources,
+    restoreCamera(saved) {
+      clearHover();
+      ({ x, y, scale } = saved);
+      schedule();
+    },
     zoom: factor => { zoom(factor); remember(); },
     fit: () => { fit(); remember(); },
     native: () => { if (terrain) { zoom(nativeScale() / scale); remember(); } },
-    update(nextPins, selected, nextVisited, tracked, nextBadges = new Map()) {
+    update(nextPins, selected, nextVisited, tracked, nextBadges = new Map(), sourcesOnly = false) {
+      sourceMode = sourcesOnly;
       pins = nextPins; selectedId = selected; visited = nextVisited; highlights = tracked; badges = nextBadges;
       drawOrder = [...pins].sort((a, b) => Number(highlights.has(a.id) || a.id === selectedId) - Number(highlights.has(b.id) || b.id === selectedId));
       renderedLabels = []; boundsDirty = true; clearHover(); schedule();

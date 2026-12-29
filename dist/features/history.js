@@ -53,7 +53,7 @@ export function createHistory(limit = 100) {
 export const history = createHistory();
 
 export function journalSnapshot(state) {
-  const data = structuredClone(Object.fromEntries(['lists', 'people', 'groups', 'entries', 'plans', 'growth', 'colorCursor', 'licenseSupply'].filter(key => key in state).map(key => [key, state[key]])));
+  const data = structuredClone(Object.fromEntries(['lists', 'people', 'groups', 'entries', 'plans', 'planGroups', 'growth', 'colorCursor', 'licenseSupply'].filter(key => key in state).map(key => [key, state[key]])));
   for (const plan of data.plans || []) {
     for (const key of ['selectedStep', 'showRng', 'showStats', 'showClassBonuses', 'modifierClassId']) delete plan[key];
     for (const step of plan.steps || []) delete step.expanded;
@@ -68,6 +68,7 @@ export function restoreJournal(state, snapshot) {
     expanded: (plan.steps || []).map(step => step.expanded)
   }]));
   Object.assign(state, structuredClone(snapshot));
+  if (!('planGroups' in snapshot)) delete state.planGroups;
   if (!('licenseSupply' in snapshot)) delete state.licenseSupply;
   if (!('colorCursor' in snapshot)) delete state.colorCursor;
   for (const plan of state.plans || []) {

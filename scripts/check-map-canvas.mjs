@@ -17,27 +17,31 @@ function element(box = { left: 0, top: 0, width: 800, height: 600 }) {
     getBoundingClientRect() { this.boundsReads++; return { ...box, right: box.left + box.width, bottom: box.top + box.height }; }
   };
 }
-function mockCanvas() {
+function mockCanvas(box) {
   const calls = {}, text = [], context = new Proxy({}, { get(target, key) {
     if (key in target) return target[key];
     return (...args) => { calls[key] = (calls[key] || 0) + 1; if (key === 'fillText') text.push(args[0]); if (key === 'measureText') return { width: args[0].length * 6 }; };
   } });
-  return { ...element(), calls, text, context, events: {}, width: 0, height: 0, getContext: () => context,
+  return { ...element(box), calls, text, context, events: {}, width: 0, height: 0, getContext: () => context,
     addEventListener(type, callback) { this.events[type] = callback; },
     removeEventListener(type, callback) { assert.equal(this.events[type], callback); delete this.events[type]; },
     setPointerCapture() {}, hasPointerCapture: () => false, remove() { this.removed = true; }
   };
 }
-const canvas = mockCanvas(), terrain = mockCanvas();
+const canvasBox = { left: 0, top: 0, width: 800, height: 600 };
+const canvas = mockCanvas(canvasBox), terrain = mockCanvas();
 globalThis.document = { createElement: () => terrain };
-const details = element({ left: 520, top: 12, width: 268, height: 400 }); details.hidden = true;
+const detailBox = { left: 520, top: 12, width: 268, height: 400 };
+const details = element(detailBox); details.hidden = true;
+const tracker = element({ left: 76, top: 36, width: 220, height: 56 }); tracker.hidden = true;
+const controls = element({ left: 44, top: 436, width: 180, height: 30 }); controls.hidden = true;
 const tooltip = element(), percent = element();
 const stage = { clientWidth: 800, clientHeight: 600, prepend() {},
   querySelector: selector => selector === 'canvas' ? canvas : selector === '.map-place-label' ? tooltip : percent,
-  querySelectorAll: () => [details]
+  querySelectorAll: () => [details, tracker, controls]
 };
 const selections = [], cameraUpdates = [];
-const api = createMapCanvas(stage, [{ icon: 'icon.png' }], pin => selections.push(pin), camera => cameraUpdates.push(camera));
+const api = createMapCanvas(stage, [{ icon: 'icon.png', name: 'Dungeon' }, { icon: 'town.png', name: 'City' }], pin => selections.push(pin), camera => cameraUpdates.push(camera));
 const pin = { id: 'p', name: 'Niraga Mine', x: 200, y: 160, type: 0 };
 await api.setMap('kai', 'world', [3072, 2239], { x: 0, y: 0, scale: 1 });
 api.update([pin], null, new Set(), new Map());
@@ -93,6 +97,59 @@ for (const layer of [terrain, canvas]) {
 const drawsBeforeFocus = terrain.calls.drawImage;
 window.dispatchEvent(new Event('focus')); flush();
 assert.equal(terrain.calls.drawImage, drawsBeforeFocus + 1, 'Refocusing the app repaints a stale terrain surface');
+
+// Locate is explicit. Neither showing a result nor moving the camera should select another pin.
+const selectionCount = selections.length, cameraCount = cameraUpdates.length;
+const distant = { ...pin, id: 'distant', x: 2880, y: 2020 };
+api.update([pin, distant], distant.id, new Set(), new Map()); flush();
+assert.deepEqual(api.camera(), savedCamera);
+api.locate(distant); flush();
+const located = api.camera();
+assert.equal(located.scale, 1.5);
+assert.equal(located.x + distant.x * located.scale, detailBox.left / 2);
+assert.equal(located.y + distant.y * located.scale, stage.clientHeight / 2);
+assert.equal(cameraUpdates.length, cameraCount + 1);
+assert.deepEqual(cameraUpdates.at(-1), located);
+assert.equal(selections.length, selectionCount);
+assert.ok(canvas.text.includes(distant.name));
+
+// A 360px-wide stage at 80% UI zoom. Overlays can change before their resize observer fires.
+api.zoom(2); flush();
+stage.clientWidth = 360; stage.clientHeight = 560;
+Object.assign(canvasBox, { left: 36, top: 28, width: 288, height: 448 });
+observers[0].callback(); flush();
+Object.assign(detailBox, { left: 116, top: 104, width: 200, height: 320 });
+tracker.hidden = controls.hidden = false;
+api.locate(pin); flush();
+const narrow = api.camera();
+assert.equal(narrow.scale, 3, 'Locating a pin must preserve a closer zoom');
+assert.equal(narrow.x + pin.x * narrow.scale, 50, 'Center in the first 100px to the left of details');
+assert.equal(narrow.y + pin.y * narrow.scale, (80 + 510) / 2, 'Center between tracker and zoom controls');
+assert.deepEqual(cameraUpdates.at(-1), narrow);
+tracker.hidden = controls.hidden = details.hidden = true;
+api.locate(pin); flush();
+const centered = api.camera();
+assert.equal(centered.x + pin.x * centered.scale, stage.clientWidth / 2);
+assert.equal(centered.y + pin.y * centered.scale, stage.clientHeight / 2);
+api.locate(null); api.locate({ x: NaN, y: 100 });
+assert.deepEqual(api.camera(), centered);
+api.update([pin, distant], null, new Set(), new Map([[pin.id, 'source'], [distant.id, 'source']]));
+api.fitSources(); flush();
+const overview = api.camera();
+for (const point of [pin, distant]) {
+  const x = overview.x + point.x * overview.scale, y = overview.y + point.y * overview.scale;
+  assert.ok(x > 20 && x < stage.clientWidth - 20 && y > 20 && y < stage.clientHeight - 20);
+}
+assert.deepEqual(cameraUpdates.at(-1), overview);
+const nearby = { ...pin, id: 'nearby', x: pin.x + 60 };
+const town = { ...pin, id: 'town', type: 1, x: pin.x + 100 };
+api.update([pin, nearby, town], null, new Set(), new Map([[pin.id, 'source']]), undefined, true);
+let iconsDrawn = canvas.calls.drawImage;
+flush();
+assert.equal(canvas.calls.drawImage - iconsDrawn, 1, 'Only sources appear in the overview');
+iconsDrawn = canvas.calls.drawImage;
+api.locate(pin); flush();
+assert.equal(canvas.calls.drawImage - iconsDrawn, 2, 'Show a nearby town, but hide unrelated gathering points');
 api.destroy(); assert.equal(terrain.removed, true); assert.equal(frames.size, 0);
 assert.equal(canvas.events.contextrestored, undefined);
 assert.equal(terrain.events.contextrestored, undefined);

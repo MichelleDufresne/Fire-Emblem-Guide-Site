@@ -19,6 +19,32 @@ A Windows desktop app for planning a **Fire Emblem: Fortune’s Weave** or **Fir
 2. Extract the ZIP and double-click **Emblem.exe**. The Windows package includes the .NET runtime. If prompted, install the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 3. Select a game at the top of the window. For Fortune’s Weave, choose **Add character** to start a party. For Three Houses, choose **New playthrough** to select a route.
 
+### Sound and navigation
+
+Use the slider beside **Redo** to adjust sound effects for Fortune’s Weave and game switches. The volume starts at 70%. Click the percentage to test the button sound or the speaker to mute and restore the previous level. Both sound preferences stay on the device, separate from journals.
+
+Buttons sound when you press the mouse button, Enter or Space. A mouse click still takes effect on release. Touch controls wait for a tap so scrolling stays silent. Hovering, moving keyboard focus and adjusting the slider are silent. Turning off animation effects in Windows reduces motion in the app.
+
+In Fortune’s Weave, use **↑** and **↓** to move through the sidebar or preview classes and mounts. Press **Enter** to select an option or **Esc** to close the picker without applying the preview.
+
+Fortune’s Weave remembers which sidebar sections, linked party plans and growth plan groups you left open on this device, even when the active plan is inside a collapsed group.
+
+### Find materials and plan supply runs
+
+In **Map → Materials**, search by item or place and filter by material type or source. The current route determines the locations. **Locate** focuses one point and **Fit all** shows the matching locations together. Choose a place name to open its details.
+
+Open **Theodora’s Supplies** directly below **Map** in the sidebar to see all 14 requests. Filter by starting chapter or show incomplete requests. Choose a request to see the quantity, deadline and sources, including other supplies available at the same spot. **Track** keeps the sources highlighted after you close the details. The [quest list in Anna’s Notebook](https://annasnotebook.net/route/quests/) supplies Chinese search aliases for these 14 materials.
+
+The guide and **Map** remember their own searches, filters, selections, scroll positions and map views. **Back to map** returns to your previous atlas view. The **Supplies** tab in the atlas shares quest progress and tracking with the guide. **Clear filters** in the guide shows the full list without changing your progress.
+
+Gathering weights describe relative frequency within a pool. Chapter filters use the starting chapter of each request. They do not indicate when roads open.
+
+### Organize growth plans in Fortune’s Weave
+
+Choose **Group** beside **Growth plans** in the sidebar. In a narrow window, use the folder with a plus sign. Name the group and select any plans you want to move into it. You can also start with an empty group.
+
+Drag a plan by its handle onto a group, or right-click a plan and choose **Move to group**. Use the pencil to rename a group or change its members. Deleting a group returns its plans to **Ungrouped** and preserves party links. Journal exports include your groups.
+
 ## Features
 
 | Game | Planning | Reference and progress |

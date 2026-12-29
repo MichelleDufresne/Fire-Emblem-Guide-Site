@@ -124,8 +124,23 @@ const terrain = fs.readFileSync(path.join(dist, 'map/world-hd.png'));
 assert.deepEqual([terrain.readUInt32BE(16), terrain.readUInt32BE(20)], [4608,3359], 'World terrain must retain its original resolution');
 assert.ok(fs.existsSync(path.join(project, 'Start Emblem.cmd')));
 assert.ok(fs.existsSync(path.join(project, 'desktop/Emblem.csproj')));
-if (fs.existsSync(path.join(project, 'desktop-app'))) {
-  for(const name of ['Emblem.exe','Emblem.dll','WebView2Loader.dll']) assert.ok(fs.existsSync(path.join(project,'desktop-app',name)),name);
+const desktop = path.join(project, 'desktop-app');
+if (fs.existsSync(desktop)) {
+  const executable = path.join(desktop, 'Emblem.exe');
+  assert.ok(fs.existsSync(executable), 'Emblem.exe');
+  const dependencies = ['Emblem.dll', 'WebView2Loader.dll'];
+  if (fs.existsSync(path.join(desktop, 'Emblem.dll'))) {
+    for (const name of dependencies) assert.ok(fs.existsSync(path.join(desktop, name)), name);
+  } else {
+    // The portable build lists its embedded files in the bundle manifest at the end of the executable.
+    const fd = fs.openSync(executable, 'r');
+    try {
+      const size = fs.fstatSync(fd).size;
+      const manifest = Buffer.alloc(Math.min(size, 1024 * 1024));
+      fs.readSync(fd, manifest, 0, manifest.length, size - manifest.length);
+      for (const name of [...dependencies, 'dist/index.html', 'dist/app.js']) assert.ok(manifest.includes(name), name);
+    } finally { fs.closeSync(fd); }
+  }
 }
 assert.ok(!fs.existsSync(path.join(project, '启动.cmd')));
 console.log(`Syntax: ${javascript.length} JavaScript modules passed.`);
@@ -136,10 +151,12 @@ await import('./check-exam.mjs');
 await import('./check-step-click.mjs');
 await import('./check-progress.mjs');
 await import('./check-party-plans.mjs');
+await import('./check-plan-groups.mjs');
 await import('./check-party-exams.mjs');
 await import('./check-plan-workflow.mjs');
 await import('./check-license-budget.mjs');
 await import('./check-class-picker.mjs');
+await import('./check-ui-sound.mjs');
 await import('./check-mounts.mjs');
 await import('./check-recruitment.mjs');
 await import('./check-salvation.mjs');
@@ -147,6 +164,7 @@ await import('./check-map-labels.mjs');
 await import('./check-history.mjs');
 
 await import('./check-map-sources.mjs');
+await import('./check-materials.mjs');
 await import('./check-licenses.mjs');
 await import('./check-three-houses.mjs');
-for (const check of ['check-journals.mjs', 'check-sidebar.mjs', 'check-map-interaction.mjs', 'check-map-canvas.mjs']) execFileSync(process.execPath, [path.join(project, 'scripts', check)], { stdio: 'inherit' });
+for (const check of ['check-button-press.mjs', 'check-journals.mjs', 'check-sidebar.mjs', 'check-map-interaction.mjs', 'check-map-canvas.mjs']) execFileSync(process.execPath, [path.join(project, 'scripts', check)], { stdio: 'inherit' });

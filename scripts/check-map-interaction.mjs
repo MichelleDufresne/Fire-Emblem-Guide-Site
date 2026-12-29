@@ -6,15 +6,20 @@ const data = JSON.parse(fs.readFileSync(new URL('../dist/map/data.json', import.
 const camera = { x: -322, y: 87, scale: 1.8 };
 const probe = globalThis.mapCanvasProbe = {
   maps: [], updates: [],
-  setMap(...args) { this.maps.push(args); },
-  camera: () => ({ ...camera }),
+  setMap(...args) { this.maps.push(args); this.position = args[3] || camera; },
+  camera() { return { ...this.position }; },
+  restoreCamera(saved) { this.position = { ...saved }; },
+  move(position) { this.position = position; this.onCamera(this.camera()); },
   update(...args) { this.updates.push(args); },
   focus() { assert.fail('Selection must not move the camera'); },
   focusMany() { assert.fail('Selection must not fit the camera'); },
+  locate(pin) { this.located = pin.id; },
+  fitSources() { this.fitted = true; },
   zoom() {}, fit() {}, native() {}, destroy() {}
 };
 const hook = registerHooks({ load(url, context, next) {
-  if (url.endsWith('/features/map/canvas.js')) return { format: 'module', shortCircuit: true, source: 'export const createMapCanvas = (...args) => { globalThis.mapCanvasProbe.select = args[2]; return globalThis.mapCanvasProbe; };' };
+  if (url.endsWith('/features/map/canvas.js')) return { format: 'module', shortCircuit: true,
+    source: 'export const createMapCanvas = (stage, types, select, onCamera) => Object.assign(globalThis.mapCanvasProbe, { select, onCamera });' };
   return next(url, context);
 } });
 const saved = new Map([['emblem-map-v1', JSON.stringify({ route: 'kai', view: 'world', camera: { kai: camera }, licenseItem: data.licenses.items[0], licenseChapters: { [`leda:${data.licenses.items[0]}`]: '4' } })]]);
@@ -138,6 +143,51 @@ assert.match(root.querySelector('.map-details').innerHTML,/Ch. 10\+/);
 click({mapRoute:'leda'});
 assert.equal(state().licenseChapters['dietrich:all'],'6');
 assert.equal(state().licenseChapters['leda:all'],'all');
+click({mapView:'capital'});
+click({mapTab:'supplies'});
+assert.equal(state().route,'theodora');
+assert.equal(state().view,'world');
+const countText = () => root.querySelector('#map-count').textContent;
+assert.equal(countText(), '14 requests');
+const supplyQuest = data.quests.find(q => q.name === 'Send Supplies: White Trout');
+click({mapQuest:supplyQuest.id});
+assert.equal(probe.updates.at(-1)[3].size,9);
+assert.equal(probe.located, undefined);
+const lake = data.routes.find(r=>r.id==='theodora').pins.find(p=>p.name==='Zorto Lake');
+click({mapLocate:lake.id});
+assert.equal(probe.located,lake.id);
+click({mapFitSources:''});
+assert.ok(probe.fitted);
+click({mapPlace:lake.id});
+assert.match(root.querySelector('.map-details').innerHTML, /data-map-back/);
+click({mapBack:''});
+assert.match(root.querySelector('.map-details').innerHTML, /Send Supplies: White Trout/);
+click({mapTrack:supplyQuest.id});
+click({mapClose:''});
+assert.equal(probe.updates.at(-1)[3].size,9,'Tracked supplies must retain sources after closing the details');
+click({mapTrack:supplyQuest.id});
+click({mapQuest:supplyQuest.id});
+click({mapComplete:'quest:'+supplyQuest.id});
+assert.match(root.querySelector('.map-supply-summary').innerHTML, /1\/14/);
+const incomplete = root.querySelector('#map-unfinished');
+incomplete.checked = true; incomplete.onchange();
+assert.equal(countText(),'13 requests');
+const start = root.querySelector('#map-supply-chapter');
+start.value = '5'; root.onchange({target:start});
+assert.equal(countText(),'1 request');
+click({mapTab:'materials'});
+assert.equal(countText(),'146 materials');
+const source = root.querySelector('#map-material-source');
+source.value = 'Trade'; root.onchange({target:source});
+const stone = data.items.find(i=>i.name==='Sea-Star Stone');
+click({mapItem:stone.id});
+assert.equal(probe.updates.at(-1)[3].size,1);
+assert.match(root.querySelector('.map-details').innerHTML, /Zeet Lake/);
+assert.doesNotMatch(root.querySelector('.map-details').innerHTML, /Underwater Cave/);
+click({mapTab:'supplies'});
+click({mapRoute:'kai'});
+assert.equal(state().tab,'materials');
+assert.equal(state().route,'kai');
 cleanup();
 const remounted = element(), cleanupAgain = await mountMap(remounted);
 assert.equal(state().licenseItem, 'all');
@@ -145,5 +195,124 @@ remounted.onchange({ target: { id: 'map-license-type', value: data.licenses.item
 cleanupAgain();
 const cleanupThird = await mountMap(element());
 assert.equal(state().licenseItem, data.licenses.items[1], 'After the one-time migration, preserve an explicitly chosen grade');
-cleanupThird(); hook.deregister();
+cleanupThird();
+
+// Exercise fresh DOM trees on each visit. Only the store and map catalog survive.
+async function visit(destination) {
+  const page = element(), leave = await mountMap(page, destination);
+  const get = selector => page.querySelector(selector);
+  return {
+    get, leave,
+    click: dataset => page.onclick({ target: { closest: () => ({ dataset }) } }),
+    search(value) {
+      const target = get('#map-search');
+      target.value = value;
+      target.oninput({ target });
+    },
+    filter(selector, value) {
+      const target = get(selector);
+      target.value = value;
+      page.onchange({ target });
+    }
+  };
+}
+const trout = data.items.find(item => item.name === 'Golden Trout');
+const gate = data.routes.find(route => route.id === 'salvation').pins.find(pin => pin.name === 'Niiza Gate');
+function checkAtlas(page) {
+  assert.deepEqual(probe.maps.at(-1).slice(0, 2), ['salvation', 'world']);
+  assert.equal(page.get('#map-search').value, 'fish');
+  assert.equal(page.get('#map-material-source').value, 'Fishing');
+  assert.equal(page.get('#map-material-category').value, 'Ingredients');
+  assert.match(page.get('.map-results').innerHTML, /Golden Trout/);
+  assert.doesNotMatch(page.get('.map-results').innerHTML, /Washed-Up Crate/);
+  assert.equal(page.get('.map-details').hidden, false);
+  assert.match(page.get('.map-details').innerHTML, /Golden Trout/);
+  assert.equal(probe.updates.at(-1)[1], gate.id, 'Restore the located marker');
+  assert.equal(probe.updates.at(-1)[3].get(gate.id), 'item');
+  assert.equal(page.get('.map-results').scrollTop, 215);
+  assert.equal(page.get('.map-details').scrollTop, 84);
+}
+const atlas = await visit();
+atlas.click({ mapRoute: 'salvation', mapView: 'world' });
+atlas.click({ mapTab: 'materials' });
+atlas.search('fish');
+atlas.filter('#map-material-source', 'Fishing');
+atlas.filter('#map-material-category', 'Ingredients');
+atlas.click({ mapItem: trout.id });
+atlas.click({ mapLocate: gate.id });
+assert.equal(probe.located, gate.id);
+probe.move(camera);
+atlas.get('.map-results').scrollTop = 215;
+atlas.get('.map-details').scrollTop = 84;
+atlas.click({ mapTab: 'places' });
+probe.move({ x: 170, y: 80, scale: .7 });
+atlas.search('Fort');
+atlas.click({ mapTab: 'materials' });
+assert.deepEqual(probe.camera(), camera, 'Each tab preserves the camera it was using');
+checkAtlas(atlas);
+atlas.leave();
+const reopened = await visit();
+checkAtlas(reopened);
+assert.deepEqual(probe.maps.at(-1)[3], camera, 'Restore the saved Atlas camera');
+reopened.leave();
+
+const melara = data.quests.find(q => q.name === 'Send Supplies: Melara');
+const supplies = await visit({ supplies: true });
+assert.deepEqual(probe.maps.at(-1).slice(0, 2), ['theodora', 'world']);
+assert.equal(supplies.get('.map-routes').hidden, true);
+assert.match(supplies.get('.map-details').innerHTML, /Send Supplies: Caltrop Flowers/);
+assert.match(supplies.get('.map-supply-summary').innerHTML, /1\/14/, 'Share previous Atlas completions');
+supplies.search('Melara');
+supplies.filter('#map-supply-chapter', '6');
+assert.equal(supplies.get('#map-count').textContent, '1 request');
+supplies.click({ mapQuest: melara.id });
+supplies.click({ mapTrack: melara.id });
+supplies.click({ mapComplete: 'quest:' + melara.id });
+supplies.get('.map-details').scrollTop = 62;
+const suppliesCamera = { x: 22, y: -975, scale: 2.3 };
+probe.move(suppliesCamera);
+supplies.leave();
+const tasks = await visit({ supplies: true });
+assert.deepEqual(probe.maps.at(-1).slice(0, 2), ['theodora', 'world']);
+assert.deepEqual(probe.maps.at(-1)[3], suppliesCamera);
+assert.equal(tasks.get('#map-search').value, 'Melara');
+assert.equal(tasks.get('#map-supply-chapter').value, '6');
+assert.equal(tasks.get('#map-count').textContent, '1 request');
+assert.match(tasks.get('.map-supply-summary').innerHTML, /2\/14/);
+assert.equal(tasks.get('.map-details').hidden, false);
+assert.match(tasks.get('.map-details').innerHTML, /Send Supplies: Melara/);
+assert.match(tasks.get('.map-details').innerHTML, />Untrack</);
+assert.match(tasks.get('.map-details').innerHTML, />Completed</);
+assert.equal(tasks.get('.map-details').scrollTop, 62);
+tasks.leave();
+const returned = await visit();
+checkAtlas(returned);
+assert.deepEqual(probe.maps.at(-1)[3], camera, 'Supplies must not overwrite the Atlas camera');
+returned.click({ mapTab: 'supplies' });
+assert.match(returned.get('.map-supply-summary').innerHTML, /2\/14/, 'Atlas sees the standalone completion');
+returned.leave();
+const closed = await visit({supplies:true});
+closed.click({mapClose:''});
+closed.leave();
+const closedAgain = await visit({supplies:true});
+assert.equal(closedAgain.get('.map-details').hidden, true, 'A closed request must not reopen on return');
+closedAgain.click({mapClearFilters:''});
+assert.equal(closedAgain.get('#map-count').textContent, '14 requests');
+assert.match(closedAgain.get('.map-supply-summary').innerHTML, /2\/14/);
+closedAgain.search('Kothar');
+closedAgain.leave();
+const quickReturn = await visit({supplies:true});
+assert.equal(quickReturn.get('#map-search').value, 'Kothar', 'Leaving during search debounce preserves the input');
+quickReturn.leave();
+const nested = await visit();
+nested.click({mapRoute:'salvation'});
+checkAtlas(nested);
+nested.click({mapPlace:gate.id});
+nested.leave();
+const nestedReturn = await visit();
+assert.match(nestedReturn.get('.map-details').innerHTML,/data-map-back/);
+nestedReturn.click({mapBack:''});
+checkAtlas(nestedReturn);
+nestedReturn.leave();
+hook.deregister();
 console.log('Map interaction: mount filters and bond details work; place, item, quest and bond selections preserve the camera; explicit map controls still work.');

@@ -1,5 +1,6 @@
 import { activeGame, HOUSES, WEAVE, readSave, selectGame } from './games.js';
 import {initToolbar} from './shell.js';
+import {initFeedback, playCue} from './features/feedback.js';
 
 async function loadGame(game){
   const journalKey=game===HOUSES?'fire-emblem-three-houses-v1':'emblem-journal-v1';
@@ -26,12 +27,20 @@ const switcher=document.querySelector('.game-switch');
 let current, request=0, animations=[];
 history.scrollRestoration='manual';
 initToolbar();
+initFeedback();
 
-function fade(from,to,duration){
-  const motion=matchMedia('(prefers-reduced-motion: reduce)');
-  if(motion.matches)return Promise.resolve();
-  animations=[content,document.querySelector('#sidebar .nav'),document.querySelector('#sidebar .sidebar-scroll')].filter(Boolean)
-    .map(el=>el.animate([{opacity:from},{opacity:to}],{duration,easing:'ease-out',fill:'both'}));
+function transitionGame(game,entering){
+  if(!content.animate||matchMedia('(prefers-reduced-motion: reduce)').matches)return Promise.resolve();
+  const direction=game===HOUSES?1:-1;
+  const layers=[content,...document.querySelectorAll('#sidebar .nav, #sidebar .sidebar-scroll, .sticky-plan-header')];
+  animations=layers.map(el=>{
+    const distance=el===content&&!window.scrollY ? 18 : 0;
+    const edge={opacity:0,translate:direction*(entering?distance:-distance/2)+'px 0'};
+    const rest={opacity:1,translate:'none'};
+    return el.animate(entering?[edge,rest]:[rest,edge],{
+      duration:entering?185:70,easing:entering?'cubic-bezier(.18,.83,.22,1)':'ease-in',fill:'both'
+    });
+  });
   return Promise.allSettled(animations.map(a=>a.finished));
 }
 function stopAnimations(){animations.forEach(a=>a.cancel());animations=[]}
@@ -49,12 +58,14 @@ async function openGame(game,push=false){
     return;
   }
   switcher.setAttribute('aria-busy','true');
+  // Direct presses already sounded. Back/forward has no button press.
+  if(current&&!push)playCue('switch');
   try{
     if(!modules.has(game))modules.set(game,loadGame(game).catch(error=>{modules.delete(game);throw error}));
     const next=await modules.get(game);
     if(version!==request)return;
     const switching=Boolean(current);
-    if(switching)await fade(1,0,80);
+    if(switching)await transitionGame(game,false);
     if(version!==request)return;
     if(current){
       scrollPositions.set(current.id,{x:scrollX,y:scrollY,sidebar:document.querySelector('.sidebar-scroll').scrollTop});
@@ -72,9 +83,10 @@ async function openGame(game,push=false){
     if(scroll)document.querySelector('.sidebar-scroll').scrollTop=scroll.sidebar;
     scrollTo({left:scroll?.x||0,top:scroll?.y||0,behavior:'instant'});
     stopAnimations();
-    if(switching)await fade(0,1,145);
+    if(switching)await transitionGame(game,true);
   }catch(error){
     if(version!==request)return;
+    playCue('error');
     const toast=document.querySelector('#toast');
     toast.textContent='Could not open this workspace. '+error.message;toast.classList.add('visible');
   }finally{

@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import { characters } from '../dist/data.js';
+import { freshJournal, validateJournal } from '../dist/weave-journal.js';
+import { createPlan } from '../dist/plan-model.js';
+import { linkedPlans } from '../dist/features/party/plans.js';
+import { createHistory, journalSnapshot, restoreJournal } from '../dist/features/history.js';
+import { planSections, setPlanGroup, removePlanGroup, movePlans, reorderPlans } from '../dist/features/growth/plan-groups.js';
+
+const state = freshJournal();
+delete state.planGroups; // Existing saves have no grouping fields.
+const character = characters[0];
+state.plans = ['a', 'b', 'c', 'd'].map(id => createPlan({
+  characterId: character.id, classId: character.classId, stats: character.base, level: 1,
+  minimum: character.minimum[0], phase: 0, personId: ''
+}, { id, name: id }));
+state.lists[0].planIds = ['a', 'b', 'c'];
+state.activePlan = 'b';
+const validate = journal => validateJournal({ journal });
+const rows = () => planSections(state).map(group => group.plans.map(plan => plan.id));
+validate(state);
+assert.deepEqual(rows(), [['a','b','c','d']]);
+const history = createHistory();
+history.register('journal', journalSnapshot(state), snapshot => restoreJournal(state, snapshot));
+setPlanGroup(state, { id: 'one', name: 'First' }, ['b','d']);
+history.record('journal', journalSnapshot(state));
+assert.ok(history.undo());
+assert.equal(state.planGroups, undefined);
+assert.deepEqual(rows(), [['a','b','c','d']]);
+assert.ok(history.redo());
+setPlanGroup(state, { id: 'two', name: 'Second' }, []);
+assert.deepEqual(rows(), [['b','d'], [], ['a','c']]);
+setPlanGroup(state, { id: 'two', name: 'Renamed' }, ['c','d']);
+assert.deepEqual(rows(), [['b'], ['c','d'], ['a']]);
+assert.deepEqual(linkedPlans(state, 'party').map(p => p.id), ['a','b','c']);
+movePlans(state, ['a','d'], 'one');
+reorderPlans(state, 'one', ['d','a','b']);
+assert.deepEqual(rows(), [['d','a','b'], ['c'], []]);
+assert.deepEqual(state.plans.map(p => p.id), ['d','a','c','b']);
+reorderPlans(state, 'one', ['d','b','b']);
+movePlans(state, ['c'], 'missing');
+assert.deepEqual(rows(), [['d','a','b'], ['c'], []]);
+const imported = JSON.parse(JSON.stringify(state));
+validate(imported);
+assert.deepEqual(planSections(imported), planSections(state));
+assert.throws(() => validate({ ...state, planGroups: [] }), /Invalid/);
+assert.throws(() => validate({ ...state, planGroups: [...state.planGroups, state.planGroups[0]] }), /Invalid/);
+assert.throws(() => validate({ ...state, planGroups: [{ id: 'one', name: '  ' }] }), /Invalid/);
+history.record('journal', journalSnapshot(state));
+removePlanGroup(state, 'one');
+history.record('journal', journalSnapshot(state));
+assert.deepEqual(rows(), [['c'], ['d','a','b']]);
+assert.ok(history.undo());
+assert.deepEqual(rows(), [['d','a','b'], ['c'], []]);
+assert.ok(history.redo());
+movePlans(state, ['c'], '');
+assert.deepEqual(rows(), [[], ['d','a','c','b']]);
+assert.equal(state.activePlan, 'b');
+assert.deepEqual(state.lists[0].planIds, ['a','b','c']);
+validate(state);
+console.log('Plan groups passed for old saves, moves, sorting, party links, undo and journal validation.');

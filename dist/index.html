@@ -17,14 +17,29 @@
   <link rel="stylesheet" href="./features/mounts/mounts.css?v=20261124-1">
   <link rel="stylesheet" href="./features/recruitment/recruitment.css?v=20261219-3">
   <link rel="stylesheet" href="./three-houses/game.css">
-  <link rel="stylesheet" href="./shell.css?v=1.3.0">
+  <link rel="stylesheet" href="./shell.css?v=1.3.1-supplies">
+  <link rel="stylesheet" href="./features/feedback.css?v=3">
 </head>
 <body>
   <aside id="sidebar"></aside>
   <main id="main">
     <div class="topbar" id="workspace-bar">
       <div class="breadcrumb"><nav class="game-switch" aria-label="Game"><a href="?game=fortunes-weave">Fortune’s Weave</a><a href="?game=three-houses">Three Houses</a></nav><span class="top-divider"></span><strong id="workspace-page"></strong></div>
-      <div class="top-actions"><div class="history-controls" aria-label="Edit history"><button data-history="undo" disabled>Undo</button><button data-history="redo" disabled>Redo</button></div><div class="display-controls" aria-label="Display size"></div></div>
+      <div class="top-actions">
+        <div class="history-controls" aria-label="Edit history"><button data-history="undo" disabled>Undo</button><button data-history="redo" disabled>Redo</button></div>
+        <div class="sound-controls" role="group" aria-label="Audio">
+          <button type="button" id="ui-sound" aria-label="Sound effects" aria-pressed="true" title="Mute sound effects">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 9h4l5-4v14l-5-4H3z"/>
+              <path class="waves" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9.2 9.2 0 0 1 0 13"/>
+              <path class="mute" d="m16 10 5 5m0-5-5 5"/>
+            </svg>
+          </button>
+          <input type="range" id="ui-volume" min="0" max="100" step="1" value="70" aria-label="Sound effects volume">
+          <button type="button" id="ui-preview" aria-label="Test sound at 70%">70%</button>
+        </div>
+        <div class="display-controls" aria-label="Display size"></div>
+      </div>
     </div>
     <div id="game-content"></div>
   </main>
@@ -34,7 +49,13 @@
   <script type="importmap">
   {
     "imports": {
-      "./app.js": "./app.js?v=1.3.0",
+      "./app.js": "./app.js?v=1.3.1-press",
+      "./features/feedback.js": "./features/feedback.js?v=1.3.1-press",
+      "./features/ui-sound.js": "./features/ui-sound.js?v=1.3.1-press",
+      "./features/sidebar-state.js": "./features/sidebar-state.js?v=1.3.1-fx2",
+      "./weave-journal.js": "./weave-journal.js?v=1.3.1-supplies",
+      "./features/party/plan-view.js": "./features/party/plan-view.js?v=1.3.1",
+      "./features/history.js": "./features/history.js?v=1.3.1",
       "./games.js": "./games.js?v=1.3.0",
       "./three-houses/app.js": "./three-houses/app.js?v=1.3.0",
       "./plan-model.js": "./plan-model.js?v=20261219-3",
@@ -47,12 +68,16 @@
       "./features/recruitment/index.js": "./features/recruitment/index.js?v=20261219-2",
       "./features/recruitment/view.js": "./features/recruitment/view.js?v=20261219-3",
       "./features/map/catalog.js": "./features/map/catalog.js?v=20261219-2",
-      "./features/map/index.js": "./features/map/index.js?v=20261219-2",
+      "./features/map/index.js": "./features/map/index.js?v=1.3.1-supplies",
+      "./features/map/store.js": "./features/map/store.js?v=1.3.1-supplies",
+      "./features/map/panels.js": "./features/map/panels.js?v=1.3.1-supplies",
+      "./features/map/canvas.js": "./features/map/canvas.js?v=1.3.1-supplies",
+      "./features/map/materials.js": "./features/map/materials.js?v=1.3.1-materials",
       "./features/map/licenses.js": "./features/map/licenses.js?v=20261219-2",
-      "./features/map/view.js": "./features/map/view.js?v=20261219-2"
+      "./features/map/view.js": "./features/map/view.js?v=1.3.1-supplies"
     }
   }
   </script>
-  <script type="module" src="./boot.js"></script>
+  <script type="module" src="./boot.js?v=1.3.1-press"></script>
 </body>
 </html>

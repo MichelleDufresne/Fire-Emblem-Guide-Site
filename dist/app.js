@@ -9,9 +9,10 @@ import { bindClassPickerState } from './features/growth/class-picker-state.js';
 import { examCellHTML } from './features/growth/exam.js';
 import { planSkipClickIndex } from './features/growth/step-click.js';
 import { planProgress, markPlanSteps, completionButton, progressHTML } from './features/growth/progress.js';
+import { planSections, setPlanGroup, removePlanGroup, movePlans, reorderPlans } from './features/growth/plan-groups.js';
 import { renderLicensePanel } from './features/growth/license-panel.js';
 import { linkedPlans, setPartyPlanLinks, linkPlanToParty, planSkipGroups, planActionGroups } from './features/party/plans.js';
-import { linkedPlansHTML, planLinkChoicesHTML } from './features/party/plan-view.js';
+import { linkedPlansHTML, planLinkChoicesHTML, planChoicesHTML } from './features/party/plan-view.js';
 import { renderPartyExamRates } from './features/party/exam-rates.js';
 import { advancePlanFocus } from './features/party/plan-focus.js';
 import { mountInfo, mountTypeInfo, mountFamilies, compatibleMount } from './features/growth/mounts.js';
@@ -21,8 +22,11 @@ import { classIcons } from './class-icons.js';
 import { classColor } from './features/class-colors.js';
 import { mountRecruitment } from './features/recruitment/index.js';
 import { history, journalSnapshot, restoreJournal } from './features/history.js';
+import { bindWeaveFeedback, dismissPicker, playCue, pulse, reveal } from './features/feedback.js';
+import { createSidebarState } from './features/sidebar-state.js';
 
 const icons = {
+  folderPlus:'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6ZM12 10v7M8.5 13.5h7',
   party:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 3a4 4 0 0 1 0 8M22 21v-2a4 4 0 0 0-3-3.87M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
   seed:'M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
   map:'M3 6 9 3l6 3 6-3v15l-6 3-6-3-6 3V6M9 3v15M15 6v15',
@@ -127,10 +131,13 @@ const flushSave=(clear=false)=>{clearTimeout(saveTimer);saveTimer=null;localStor
 events.on(window,'map-saved',()=>backup(WEAVE,weavePayload()));
 const save=()=>{queueHistory();clearTimeout(saveTimer);saveTimer=setTimeout(flushSave,120)};
 events.on(window,'pagehide',flushSave);
-function moveHistory(action) {
+function moveHistory(action, fromShortcut = false) {
   if (historyPending) captureHistory();
   const label = history.status[action];
-  if (history[action]()) toast(`${action==='undo'?'Undone':'Redone'}: ${label}`);
+  if (history[action]()) {
+    if(fromShortcut)playCue(action==='undo'?'back':'select');
+    toast(`${action==='undo'?'Undone':'Redone'}: ${label}`);
+  }
 }
 let unsubscribeHistory;
 events.on(document,'click',event=>{const button=event.target.closest('[data-history]');if(button)moveHistory(button.dataset.history)});
@@ -140,7 +147,7 @@ events.on(document,'keydown',event=>{
   if (event.target.closest('input,textarea,select,[contenteditable="true"],[role="textbox"]')) return;
   const key=event.key.toLowerCase();
   const action=key==='z'?(event.shiftKey?'redo':'undo'):key==='y'?'redo':null;
-  if(action){event.preventDefault();moveHistory(action)}
+  if(action){event.preventDefault();moveHistory(action,true)}
 });
 const defaultClass = () => classes.find(c=>/平民|無職/.test(c.name+' '+c.id))?.id || classes[0].id;
 function retainView(draw){
@@ -193,7 +200,7 @@ const routeKey=route=>routeTabs.find(r=>r[1].toLowerCase()===route.toLowerCase()
 const routeBadge=route=>`<span class="route-badge" style="--route-color:${routeColors[route]||'#64788b'}">${esc(routeLabel(route)||'No route')}</span>`;
 const routeDatalist=()=>`<datalist id="route-names">${routeTabs.slice(0,4).map(([,en])=>`<option value="${en}"></option>`).join('')}</datalist>`;
 function partySubtitle(list,people){return `<button class="route-edit" data-action="edit-list" aria-label="Edit party route">${routeBadge(list.route)}</button><span>${people.length} characters</span><span class="sep">/</span><span>${people.filter(isDone).length} completed</span>`}
-function chooseCharacter(target){
+function chooseCharacter(target,planGroupId=''){
   const forGrowth=['seed','plan','new-plan'].includes(target);
   let route=state.page==='party'?(state.lists.find(l=>l.id===state.activeList)?.route||''):'',search='';
   if(route==='狄托利希')route='迪托利希';
@@ -203,7 +210,10 @@ function chooseCharacter(target){
   function select(id){
     if(forGrowth&&preset(id)?.fixedLevel)return;
     const c=preset(id);state.quickCharacters=[id,...state.quickCharacters.filter(x=>x!==id)].slice(0,12);
-    if(target==='new-plan'){addPlan(freshGrowth(id,route));state.page='plan';planResult=null;}
+    if(target==='new-plan'){
+      addPlan(freshGrowth(id,route),planGroupId?{planGroupId}:{});
+      planParty=null;state.page='plan';planResult=null;
+    }
     else if(target==='seed'){cancelSearch();state.activeGrowth=id;state.growth[id] ||= freshGrowth(id,route);seedResults=null;}
     else if(target==='plan'){const old=activePlan();if(old.characterId!==id){addPlan(freshGrowth(id,route));planResult=null;}}
     else {const p=person(target),old=preset(p.presetId);if(!p.name||[old?.name,old?.en,label(old)].includes(p.name))p.name=label(c);assignPreset(p,c);}
@@ -231,14 +241,16 @@ function toast(message,undo) {
   }
   toastTimer=setTimeout(()=>el.classList.remove('visible'),4500);
 }
-const navigation=[['party','Party'],['plan','Growth plan'],['map','Map'],['recruitment','Recruitment'],['seed','Seed finder']];
-const expandedParties=new Set([state.activeList]),collapsedSections=new Set();
-let planParty=state.activeList;
+const navigation=[['party','Party'],['plan','Growth plan'],['map','Map'],['supplies','Theodora’s Supplies'],['recruitment','Recruitment'],['seed','Seed finder']];
+const sidebarState=createSidebarState(state);
+const {expandedParties,collapsedSections}=sidebarState;
+let planParty=sidebarState.planParty;
 
 function sidebarSection(kind,title,action,label,rows){
   return `<div class="nav-label">
     <button data-disclosure="${kind}" aria-controls="sidebar-${kind}">${icon('chevron')}${title}</button>
-    <button data-action="${action}" aria-label="${label}" title="${label}">New</button></div>
+    ${kind==='plans'?`<button data-new-plan-group aria-label="New plan group" title="New plan group">${icon('folderPlus')}<span>Group</span></button>`:''}
+    <button data-action="${action}" aria-label="${label}" title="${label}">${kind==='plans'?icon('plus'):''}<span>New</span></button></div>
     <div id="sidebar-${kind}" data-sort-list="${kind}">${rows.join('')}</div>`;
 }
 function sidebarParty(list){
@@ -260,6 +272,22 @@ function sidebarPlan(plan){
     <button class="sidebar-grip" data-sidebar-drag="plans" aria-label="Move plan ${name}">${icon('grip')}</button>
     <button class="list-button plan-link" data-open-plan="${id}" title="${name}">${portrait(plan.characterId)}<span class="sidebar-name">${name}<small></small></span></button></div>`;
 }
+function sidebarPlans(){
+  if(!state.planGroups?.length)return state.plans.map(sidebarPlan);
+  return planSections(state).map(group=>{
+    const id=esc(group.id),name=esc(group.name);
+    return `<div class="plan-group" data-plan-group="${id}">
+      <div class="plan-group-head">
+        <button data-disclosure="group-${id}" aria-controls="plan-group-${id}" title="${name}">
+          ${icon('chevron')}<span>${name}</span><small>${group.plans.length}</small>
+        </button>
+        ${id?`<button data-edit-plan-group="${id}" aria-label="Edit group ${name}" title="Edit group">${icon('edit')}</button>`:''}
+        <button data-add-group-plan="${id}" aria-label="New plan in ${name}" title="New plan in ${name}">${icon('plus')}</button>
+      </div>
+      <div class="plan-group-items" id="plan-group-${id}">${group.plans.map(sidebarPlan).join('')}</div>
+    </div>`;
+  });
+}
 function updatePlanLabel(plan){
   const key=`[data-open-plan="${CSS.escape(plan.id)}"]`;
   const level=document.querySelector('.plan-link'+key+' small');
@@ -277,6 +305,7 @@ function syncDisclosures(scroll){
     button.setAttribute('aria-expanded',String(open));
     document.getElementById(button.getAttribute('aria-controls')).hidden=!open;
   }
+  sidebarState.persist(planParty);
 }
 function selectSidebarItem(reveal=false){
   const scroll=document.querySelector('.sidebar-scroll');
@@ -287,7 +316,11 @@ function selectSidebarItem(reveal=false){
     const group=planParty&&expandedParties.has(planParty)&&document.getElementById('links-'+planParty);
     target=(group&&group.querySelector(plan))||scroll.querySelector('.plan-link'+plan);
   }
-  if(target&&reveal)collapsedSections.delete(target.closest('[data-sort-list]').dataset.sortList);
+  if(target&&reveal){
+    collapsedSections.delete(target.closest('[data-sort-list]').dataset.sortList);
+    const section=target.closest('[data-plan-group]');
+    if(section)collapsedSections.delete('group-'+section.dataset.planGroup);
+  }
   syncDisclosures(scroll);
   markSidebarItem(target);
   if(reveal)revealSidebarItem(target);
@@ -295,13 +328,14 @@ function selectSidebarItem(reveal=false){
 function sidebar(){
   renderSidebar(navigation,state.page,
     sidebarSection('lists','Your parties','add-list','New party',state.lists.map(sidebarParty))+
-    sidebarSection('plans','Growth plans','new-plan','New growth plan',state.plans.map(sidebarPlan)),
+    sidebarSection('plans','Growth plans','new-plan','New growth plan',sidebarPlans()),
     `<button data-action="export">Export</button><button data-action="import">Import</button><button data-clear-progress>Clear progress</button>${folderControl(WEAVE)}<a href="https://fireemblem.top/growth-seed" target="_blank" rel="noreferrer">Wiki</a>`);
+  document.querySelector('#sidebar .nav').style.setProperty('--page-index',navigation.findIndex(([id])=>id===state.page));
   selectSidebarItem();
   state.plans.forEach(updatePlanLabel);
 }
 function shell(title,sub,buttons='') {
-  const titles={party:'Party',seed:'Seed finder',plan:'Growth plan',map:'Map',recruitment:'Recruitment'};
+  const titles={party:'Party',seed:'Seed finder',plan:'Growth plan',map:'Map',supplies:'Theodora’s Supplies',recruitment:'Recruitment'};
   return pageHeader(titles[state.page],title,sub,buttons);
 }
 const pageViews=new Map();
@@ -319,22 +353,32 @@ function rememberPageView(){
 }
 function render() {
   if(state.page==='plan')activePlan();
-  const next=currentViewKey(),changing=next!==visibleViewKey;
+  const previous=visibleViewKey, next=currentViewKey(),changing=next!==previous;
   if(changing)rememberPageView();
   const view=pageViews.get(next);
   if(changing&&state.page==='party'){query=view?.query||'';filter=view?.filter||'all'}
   retainView(draw_render);
   visibleViewKey=currentViewKey();
   if(changing){
-    selectSidebarItem(true);
+    // A mount restores the layout. Only deliberate navigation opens a hidden parent.
+    if(previous)selectSidebarItem(true);
+    else revealSidebarItem();
     if(!view)document.querySelectorAll('.table-scroll,.rg-table-scroll,#journal').forEach(element=>{element.scrollLeft=0;element.scrollTop=0});
     for(const scroll of view?.scrolls||[]){const element=document.querySelectorAll(scroll.selector)[scroll.index];if(element){element.scrollLeft=scroll.left;element.scrollTop=scroll.top}}
     window.scrollTo({left:view?.x||0,top:view?.y||0,behavior:'instant'});
+    if(previous){
+      // Keep the scrolled table in place while its sticky header measures it.
+      const index=page=>navigation.findIndex(([id])=>id===page);
+      const direction=Math.sign(index(state.page)-index(previous.split(':')[0]));
+      reveal(main,0,window.scrollY?0:direction*10);
+      reveal(main.querySelector('.page-header'),direction?0:12,0);
+    }
   }
 }
 let disposeMap=null,disposePlanHeader=null,disposeRecruitment=null,mapDestination;
 function draw_render() {
-  disposeMap?.();disposeMap=null;document.querySelector('#main').classList.toggle('map-page',state.page==='map');
+  const mapPage=state.page==='map'||state.page==='supplies';
+  disposeMap?.();disposeMap=null;document.querySelector('#main').classList.toggle('map-page',mapPage);
   disposeRecruitment?.();disposeRecruitment=null;
   disposePlanHeader?.();disposePlanHeader=null;
   closeClassPicker();clearRowSelection();
@@ -344,21 +388,27 @@ function draw_render() {
   if(state.page==='party')renderParty();
   if(state.page==='seed')renderSeed();
   if(state.page==='plan')renderPlan();
-  if(state.page==='map')renderMap();
+  if(mapPage)renderMap();
   if(state.page==='recruitment'){
     main.innerHTML=shell('Recruitment guide','Fire Emblem · Fortune’s Weave')+'<div id="recruitment-root"></div>';
     disposeRecruitment=mountRecruitment(document.querySelector('#recruitment-root'));
   }
 }
 async function renderMap(){
-  const destination=mapDestination;
+  const supplies=state.page==='supplies';
+  const destination=supplies?{supplies:true}:mapDestination;
+  const scroll=pageViews.get(currentViewKey());
   mapDestination=undefined;
-  main.innerHTML=shell('Atlas','Fire Emblem · Fortune’s Weave')+'<div id="map-root"></div>';
-  if(!document.querySelector('#map-style')){const link=document.createElement('link');link.id='map-style';link.rel='stylesheet';link.href='./map.css?v=20261126-2';document.head.append(link)}
+  const header=supplies?shell('Theodora’s Supplies','Part I · Gathering guide','<button class="btn" data-page="map">Back to map</button>'):shell('Atlas','Fire Emblem · Fortune’s Weave');
+  main.innerHTML=header+'<div id="map-root"></div>';
+  if(!document.querySelector('#map-style')){const link=document.createElement('link');link.id='map-style';link.rel='stylesheet';link.href='./map.css?v=1.3.1-supplies';document.head.append(link)}
   const root=document.querySelector('#map-root'),{mountMap}=await import('./map.js');
   if(root.isConnected){
     const dispose=await mountMap(root,destination);
-    if(root.isConnected)disposeMap=dispose;else dispose?.();
+    if(root.isConnected){
+      disposeMap=dispose;
+      if(scroll)window.scrollTo({left:scroll.x,top:scroll.y,behavior:'instant'});
+    }else dispose?.();
   }
 }
 function isDone(p){return Boolean(p.completed)}
@@ -401,18 +451,81 @@ function choosePartyPlans(){
   modal('Link growth plans',`<form id="party-plan-links" class="dialog-body plan-links-picker"><p>Choose plans for ${esc(list.name)}. Class changes, skipped level-ups and completion stay in sync.</p><label class="plan-link-search"><input type="search" id="plan-link-search" aria-label="Search growth plans" placeholder="Search plans, characters or routes"></label><div class="plan-link-choices">${planLinkChoicesHTML(state,list.id,partyPlanUI)}</div><p id="plan-link-empty" ${state.plans.length?'hidden':''}>${state.plans.length?'No matching plans.':'Create a growth plan first, then link it here.'}</p><div class="dialog-footer"><output id="plan-link-count" aria-live="polite"></output><button type="button" class="btn" data-cancel-plan-links>Cancel</button><button class="btn primary" type="submit">Save links</button></div></form>`);
   dialog.classList.add('plan-links-dialog');
   const form=dialog.querySelector('#party-plan-links');
-  const updateCount=()=>{form.querySelector('#plan-link-count').textContent=form.querySelectorAll('input[name="planId"]:checked').length+' selected'};
-  form.onchange=updateCount;updateCount();
-  form.querySelector('[data-cancel-plan-links]').onclick=()=>dialog.close();
-  form.querySelector('#plan-link-search').oninput=e=>{
-    const search=e.target.value.trim().toLocaleLowerCase();let visible=0;
-    form.querySelectorAll('[data-plan-link-option]').forEach(option=>{option.hidden=!option.dataset.search.includes(search);if(!option.hidden)visible++});
-    form.querySelector('#plan-link-empty').hidden=visible>0;
-  };
+  bindPlanPicker(form);
   form.onsubmit=e=>{
     e.preventDefault();setPartyPlanLinks(state,list.id,new FormData(form).getAll('planId'));
     expandedParties.add(list.id);
     save();dialog.close();sidebar();renderPartyPlans();toast('Plan links saved');
+  };
+}
+function bindPlanPicker(form){
+  const updateCount=()=>{form.querySelector('#plan-link-count').textContent=form.querySelectorAll('input[name="planId"]:checked').length+' selected'};
+  form.onchange=updateCount;updateCount();
+  form.querySelector('[data-cancel-plan-links]').onclick=()=>dialog.close();
+  const searchBox=form.querySelector('#plan-link-search');
+  if(!searchBox)return;
+  searchBox.oninput=e=>{
+    const search=e.target.value.trim().toLocaleLowerCase();let visible=0;
+    form.querySelectorAll('[data-plan-link-option]').forEach(option=>{option.hidden=!option.dataset.search.includes(search);if(!option.hidden)visible++});
+    form.querySelector('#plan-link-empty').hidden=visible>0;
+  };
+}
+function savePlanGroups(label,groupId){
+  clearRowSelection();
+  collapsedSections.delete('plans');
+  collapsedSections.delete('group-'+groupId);
+  history.record('journal',journalSnapshot(state),{label});
+  flushSave();
+  sidebar();
+  const header=document.getElementById('plan-group-'+groupId)?.previousElementSibling.querySelector('[data-disclosure]')
+    || document.querySelector('[data-disclosure="plans"]');
+  header.focus({preventScroll:true});revealSidebarItem(header);
+}
+function editPlanGroup(group=null,ids=[]){
+  const selected=new Set(group?state.plans.filter(p=>p.planGroupId===group.id).map(p=>p.id):ids);
+  modal(group?'Edit plan group':'New plan group',`<form id="plan-group-form" class="dialog-body plan-links-picker">
+    <label class="field">Group name<input name="groupName" required autofocus value="${esc(group?.name)}" placeholder="Group name"></label>
+    ${state.plans.length?`<p>Choose plans to move here. Each plan belongs to one group. Party links stay unchanged.</p>
+    <label class="plan-link-search"><input type="search" id="plan-link-search" aria-label="Search growth plans" placeholder="Search plans, characters, routes or groups"></label>
+    <div class="plan-link-choices">${planChoicesHTML(state,selected,partyPlanUI,true)}</div>
+    <p id="plan-link-empty" hidden>No matching plans.</p>`:''}
+    <div class="dialog-footer">
+      ${group?'<button type="button" class="btn danger" data-remove-plan-group title="Keep all plans in Ungrouped">Delete group</button>':''}
+      <output id="plan-link-count" aria-live="polite"></output>
+      <button type="button" class="btn" data-cancel-plan-links>Cancel</button>
+      <button class="btn primary" type="submit">${group?'Save group':'Create group'}</button>
+    </div></form>`);
+  dialog.classList.add('plan-links-dialog');
+  const form=dialog.querySelector('#plan-group-form'),input=form.elements.groupName;
+  bindPlanPicker(form);
+  input.oninput=()=>input.setCustomValidity('');
+  input.focus();input.select();
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const name=input.value.trim(),id=group?.id||uid();
+    if(!name||name.toLowerCase()==='ungrouped'||state.planGroups?.some(g=>g.id!==id&&g.name.toLowerCase()===name.toLowerCase())){
+      input.setCustomValidity(name?'Choose a different group name.':'Enter a group name.');
+      input.reportValidity();return;
+    }
+    setPlanGroup(state,{id,name},new FormData(form).getAll('planId'));
+    dialog.close();savePlanGroups(group?'Edit plan group':'Create plan group',id);
+  };
+  if(group)form.querySelector('[data-remove-plan-group]').onclick=()=>{
+    removePlanGroup(state,group.id);
+    dialog.close();savePlanGroups('Delete plan group','');
+    toast('Group removed. All plans kept.',true);
+  };
+}
+function choosePlanGroup(ids){
+  if(!state.planGroups?.length){editPlanGroup(null,ids);return}
+  modal('Move to group',`<div class="dialog-body group-targets">
+    ${planSections(state).map(({id,name,plans})=>`<button data-move-to-group="${esc(id)}">${esc(name)}<small>${plans.length}</small></button>`).join('')}
+    <button data-create-destination>${icon('plus')} New group</button></div>`);
+  dialog.querySelector('[data-create-destination]').onclick=()=>{dialog.close();editPlanGroup(null,ids)};
+  for(const button of dialog.querySelectorAll('[data-move-to-group]'))button.onclick=()=>{
+    const id=button.dataset.moveToGroup;
+    movePlans(state,ids,id);
+    dialog.close();savePlanGroups('Move growth plans',id);
   };
 }
 events.on(document,'change',e=>{if(e.target.id==='mobile-list'){if(e.target.value==='new'){editList(true);e.target.value=state.activeList}else{state.activeList=e.target.value;save();render()}}});
@@ -487,7 +600,7 @@ function updateSelectionBox(){
   Object.assign(drag.box.style,{left:left+'px',top:top+'px',width:right-left+'px',height:bottom-top+'px'});
   selectedRows=new Set([...drag.canvas.querySelectorAll(drag.surface.rows)].filter(row=>{
     const r=row.getBoundingClientRect();return r.bottom>bounds.top+(top-drag.canvas.scrollTop)*scale&&r.top<bounds.top+(bottom-drag.canvas.scrollTop)*scale;
-  }).map(row=>row.dataset[drag.surface.key]));
+  }).filter(row=>row.getClientRects().length).map(row=>row.dataset[drag.surface.key]));
   paintRowSelection();
 }
 function scrollSelection(){
@@ -508,6 +621,7 @@ function finishSelection(cancel=false){
 }
 function openContextMenu(e,html){
   e.preventDefault();closeSelectionMenu();
+  playCue('open');
   selectionMenu=document.createElement('div');selectionMenu.className='row-context-menu';selectionMenu.setAttribute('role','menu');
   selectionMenu.innerHTML=html;
   document.body.append(selectionMenu);
@@ -551,6 +665,7 @@ function editRoutes(items){
 }
 events.on(document,'contextmenu',e=>{
   if(e.target.closest('dialog,.class-drawer,.row-context-menu,#map-root'))return;
+  if(e.target.closest('.plan-group-head'))return;
   const linked=e.target.closest('.sidebar-party-plans [data-open-plan]');
   const surface=linked?selectionSurfaces.find(s=>s.kind==='plans'):selectionSurfaces.find(s=>e.target.closest(s.root));
   const row=linked?document.querySelector(`.plan-link[data-open-plan="${CSS.escape(linked.dataset.openPlan)}"]`).closest('[data-sort-id]'):surface&&e.target.closest(surface.rows);
@@ -564,7 +679,13 @@ events.on(document,'contextmenu',e=>{
   }
   if(kind==='plans'&&ids.length){
     const items=state.plans.filter(p=>ids.includes(p.id));
-    actionMenu(e,[['New growth plan',()=>chooseCharacter('new-plan')],['Route label',()=>editRoutes(items)],['Duplicate plan',()=>{items.forEach(p=>addPlan(p,{...structuredClone(p),id:uid(),name:p.name+' · Copy'}));state.page='plan';calculatePlan()}],['Delete plan',()=>{const old=structuredClone(state);state.plans=state.plans.filter(p=>!ids.includes(p.id));if(ids.includes(state.activePlan)){state.activePlan=state.plans[0]?.id;state.page=state.plans.length?'plan':'party';planResult=null}save();render();if(state.page==='plan')calculatePlan();toast('Plan removed',()=>{state=old;save();render();if(state.page==='plan')calculatePlan()})}]]);return;
+    actionMenu(e,[
+      ['New growth plan',()=>chooseCharacter('new-plan',items[0].planGroupId)],
+      ['Move to group',()=>choosePlanGroup(ids)],
+      ['Route label',()=>editRoutes(items)],
+      ['Duplicate plan',()=>{items.forEach(p=>addPlan(p,{...structuredClone(p),id:uid(),name:p.name+' · Copy'}));state.page='plan';calculatePlan()}],
+      ['Delete plan',()=>{const old=structuredClone(state);state.plans=state.plans.filter(p=>!ids.includes(p.id));if(ids.includes(state.activePlan)){state.activePlan=state.plans[0]?.id;state.page=state.plans.length?'plan':'party';planResult=null}save();render();if(state.page==='plan')calculatePlan();toast('Plan removed',()=>{state=old;save();render();if(state.page==='plan')calculatePlan()})}]
+    ]);return;
   }
   if(kind==='plan'&&ids.length){
     const steps=ids.map(i=>activePlan().steps[Number(i)]);
@@ -594,6 +715,7 @@ events.on(document,'click',e=>{
   if(!suppressSelectionClick)return;
   e.preventDefault();e.stopImmediatePropagation();suppressSelectionClick=false;
 },true);
+bindWeaveFeedback(events);
 events.on(document,'scroll',closeSelectionMenu,true);
 events.on(document,'input',e=>{if(e.target.dataset.groupTitle){state.groups.find(g=>g.id===e.target.dataset.groupTitle).title=e.target.value;save()}});
 events.on(window,'resize',()=>{closeSelectionMenu();renderGroupFrames()});
@@ -606,7 +728,9 @@ function addPerson(afterId){
   document.querySelector('#party-search').value='';
   document.querySelectorAll('[data-filter]').forEach(b=>b.classList.toggle('active',b.dataset.filter==='all'));
   renderPartyRows();refreshPartySummary();
-  document.querySelector('[data-person="'+p.id+'"][data-field="name"]').focus();
+  const field=document.querySelector('[data-person="'+p.id+'"][data-field="name"]');
+  field.focus();
+  reveal(field.closest('tr'),0,-6);
 }
 function savePartyOrder(){
   const rows=[...document.querySelectorAll('#party-rows [data-person-row]')];
@@ -615,18 +739,56 @@ function savePartyOrder(){
   let index=0;
   state.people=state.people.map(p=>visible.has(p.id)?ordered[index++]:p);
   arrangePartyGroups();
-  save();refreshPartySummary();
+  save();refreshPartySummary();playCue('select');
 }
 let rowDrag=null,sidebarDrag=null;
-function saveSidebarOrder(kind){
-  const ids=[...document.querySelectorAll('[data-sort-list="'+kind+'"] [data-sort-id]')].map(el=>el.dataset.sortId);
-  state[kind]=ids.map(id=>state[kind].find(item=>item.id===id));save();sidebar();
+function saveSidebarOrder(kind,row){
+  const ids=[...row.parentElement.querySelectorAll(':scope > [data-sort-id]')].map(el=>el.dataset.sortId);
+  if(kind==='plans')reorderPlans(state,row.closest('[data-plan-group]')?.dataset.planGroup||'',ids);
+  else state.lists=ids.map(id=>state.lists.find(item=>item.id===id));
+  save();sidebar();playCue('select');
+}
+function previewPlanDrop(){
+  const drag=sidebarDrag;
+  const scroll=drag.row.closest('.sidebar-scroll'),bounds=scroll.getBoundingClientRect();
+  const y=Math.max(bounds.top+1,Math.min(bounds.bottom-1,drag.y));
+  const speed=Math.max(-12,Math.min(12,Math.min(0,y-bounds.top-30)+Math.max(0,y-bounds.bottom+30)));
+  const top=scroll.scrollTop;
+  if(speed)scroll.scrollTop+=speed;
+  if(scroll.scrollTop!==top)drag.frame=requestAnimationFrame(previewPlanDrop);
+  drag.marker?.classList.remove('drop-target','drop-before','drop-after');
+  const sections=[...scroll.querySelectorAll('[data-plan-group]')];
+  const section=sections.find(el=>el.getBoundingClientRect().bottom>=y)??sections.at(-1);
+  const head=section.querySelector('.plan-group-head');
+  const items=section.querySelector('.plan-group-items');
+  const rows=[...items.children].filter(el=>el!==drag.row);
+  const onHeader=items.hidden||!rows.length||y<=head.getBoundingClientRect().bottom;
+  const before=!onHeader&&rows.find(el=>{
+    const rect=el.getBoundingClientRect();return y<rect.top+rect.height/2;
+  });
+  drag.marker=onHeader?head:before||rows.at(-1);
+  drag.marker.classList.add(onHeader?'drop-target':before?'drop-before':'drop-after');
+  drag.groupId=section.dataset.planGroup;
+  drag.order=rows.map(row=>row.dataset.sortId);
+  drag.order.splice(before?rows.indexOf(before):rows.length,0,drag.row.dataset.sortId);
 }
 function finishSidebarDrag(commit){
   if(!sidebarDrag)return;
-  const {kind,active,row,next}=sidebarDrag;sidebarDrag=null;document.body.classList.remove('dragging-person');
+  const {kind,active,row,next,marker,frame,order,groupId}=sidebarDrag;sidebarDrag=null;document.body.classList.remove('dragging-person');
   row.classList.remove('sidebar-dragging');
-  if(commit&&active)saveSidebarOrder(kind);
+  if(marker){
+    cancelAnimationFrame(frame);
+    marker.classList.remove('drop-target','drop-before','drop-after');
+    if(commit){
+      movePlans(state,[row.dataset.sortId],groupId);
+      reorderPlans(state,groupId,order);
+      savePlanGroups('Move growth plan',groupId);
+      playCue('select');
+      revealSidebarItem(document.querySelector(`.plan-link[data-open-plan="${CSS.escape(row.dataset.sortId)}"]`));
+    }
+    return;
+  }
+  if(commit&&active)saveSidebarOrder(kind,row);
   else if(active)row.parentElement.insertBefore(row,next);
 }
 function rowBlock(row){
@@ -675,7 +837,7 @@ events.on(document,'pointerdown',e=>{
     const r=root.getBoundingClientRect();return e.clientX>=r.left-40&&e.clientX<=r.right+40&&e.clientY>=r.top&&e.clientY<=r.bottom+16;
   });
   clearRowSelection();
-  if(!surface||e.target.closest('select,a,.level-select,[data-disclosure],.sidebar-party-plans')||e.pointerType==='touch')return;
+  if(!surface||e.target.closest('select,a,.level-select,[data-disclosure],.sidebar-party-plans,.plan-group-head')||e.pointerType==='touch')return;
   const canvas=document.querySelector(surface.root);
   selectionScope=surface.kind;
   const canvasBounds=canvas.getBoundingClientRect();
@@ -692,6 +854,9 @@ events.on(document,'pointermove',e=>{
   if(sidebarDrag){
     const {row,startY}=sidebarDrag;if(!sidebarDrag.active&&Math.abs(e.clientY-startY)<5)return;
     sidebarDrag.active=true;document.body.classList.add('dragging-person');row.classList.add('sidebar-dragging');e.preventDefault();
+    if(row.closest('[data-plan-group]')){
+      sidebarDrag.y=e.clientY;cancelAnimationFrame(sidebarDrag.frame);previewPlanDrop();return;
+    }
     const next=[...row.parentElement.children].find(other=>other!==row&&e.clientY<other.getBoundingClientRect().top+other.getBoundingClientRect().height/2)||null;
     if(next!==row.nextElementSibling)row.parentElement.insertBefore(row,next);return;
   }
@@ -717,15 +882,15 @@ events.on(document,'pointermove',e=>{
 events.on(document,'pointerup',e=>{if(e.button===0){finishSidebarDrag(true);finishRowDrag(true);finishSelection()}});
 events.on(document,'pointercancel',()=>{finishSidebarDrag(false);finishRowDrag(false);finishSelection(true)});
 events.on(document,'keydown',e=>{
-  if(e.key==='Escape'){closeClassPicker();finishSidebarDrag(false);finishRowDrag(false);clearRowSelection();return}
+  if(e.key==='Escape'){closeClassPicker(true);finishSidebarDrag(false);finishRowDrag(false);clearRowSelection();return}
   const sidebarHandle=e.target.closest('[data-sidebar-drag]');
   if(sidebarHandle&&['ArrowUp','ArrowDown'].includes(e.key)){
     e.preventDefault();
     const row=sidebarHandle.closest('[data-sort-id]'),other=e.key==='ArrowUp'?row.previousElementSibling:row.nextElementSibling;
-    if(other){
+    if(other?.hasAttribute('data-sort-id')){
       const kind=sidebarHandle.dataset.sidebarDrag;
       row.parentElement.insertBefore(row,e.key==='ArrowUp'?other:other.nextElementSibling);
-      saveSidebarOrder(kind);
+      saveSidebarOrder(kind,row);
       const handle=document.querySelector(`[data-sort-id="${CSS.escape(row.dataset.sortId)}"] [data-sidebar-drag="${kind}"]`);
       handle.focus({preventScroll:true});revealSidebarItem(handle);
     }
@@ -795,7 +960,7 @@ function chooseMount(target){
   const selectedId=compatibleMount(classId,step.mountId),families=mountFamilies(classId);
   const panel=document.createElement('aside');panel.id='class-drawer';panel.className='class-drawer mount-drawer';panel.setAttribute('aria-label','Choose mount');
   panel.innerHTML=`<div class="drawer-heading"><h2>Choose mount</h2><button class="icon-button" data-close-mount aria-label="Close mount picker">${icon('close')}</button></div><div class="class-picker"><div class="mount-context">${classIcon(classId)}<span><strong>${esc(job(classId).en)}</strong><small>${type[0]}${index===null?'':' · Step '+(index+1)}</small></span></div><label class="search picker-search"><input id="mount-search" aria-label="Search mounts" placeholder="Search mount"></label><select id="mount-rarity-filter" aria-label="Mount encounter rarity"><option value="All">All encounters</option>${Object.entries(rarityLabels).filter(([key])=>families.some(family=>family.rarity===key)).map(([key,name])=>`<option value="${key}">${name}</option>`).join('')}</select><div class="mount-bonds"><span>Bond</span><div role="group" aria-label="Bond level"></div></div><div class="mount-preview-summary" role="status"></div><div class="class-results mount-results"></div></div>`;
-  document.body.append(panel);
+  showPicker(panel,'mount',target);
   const summary=panel.querySelector('.mount-preview-summary');
   const original=structuredClone(g),baseline=state.page==='plan'?planResult:null;
   let painted=false,preview=null;
@@ -805,7 +970,7 @@ function chooseMount(target){
   if(baseline)preview=createMountPreview(original,index===null?null:[index],({plan,result},id)=>{
     paintPlanRows(result,plan,baseline.rows);painted=true;
     const changed=result.rows.filter((row,i)=>compareGrowthRows(baseline.rows[i],row).changed).length;
-    summary.innerHTML=`${previewHTML(id)}<span>${changed} rows with different gains</span><div class="growth-preview-legend"><b>More</b><b>Less</b><span>Current → Preview</span></div>`;
+    summary.innerHTML=`${previewHTML(id)}<span>${changed} ${changed===1?'row':'rows'} with different gains</span><div class="growth-preview-legend"><b>More</b><b>Less</b><span>Current → Preview</span></div>`;
   },error=>{restore();summary.textContent=error.message});
   disposeClassPreview=restore;
   function draw(){
@@ -822,14 +987,19 @@ function chooseMount(target){
     if(preview)preview.show(id);else summary.innerHTML=previewHTML(id);
   }
   panel.onpointerover=event=>{const button=event.target.closest('[data-pick-mount]');if(button)hover(button.dataset.pickMount)};
-  panel.onfocusin=event=>{const button=event.target.closest('[data-pick-mount]');if(button)hover(button.dataset.pickMount)};
+  panel.addEventListener('focusin',event=>{const button=event.target.closest('[data-pick-mount]');if(button)hover(button.dataset.pickMount)});
   panel.querySelector('.mount-results').onpointerleave=()=>{previewId=null;restore();panel.querySelectorAll('.preview-mount').forEach(button=>button.classList.remove('preview-mount'))};
   panel.onclick=event=>{
-    if(event.target.closest('[data-close-mount]')){closeClassPicker();return}
-    const level=event.target.closest('[data-mount-bond]');if(level){bond=Number(level.dataset.mountBond);previewId=null;restore();draw();return}
+    if(event.target.closest('[data-close-mount]')){closeClassPicker(true);return}
+    const level=event.target.closest('[data-mount-bond]');
+    if(level){
+      bond=Number(level.dataset.mountBond);previewId=null;restore();draw();
+      panel.querySelector('[data-mount-bond].active')?.focus({preventScroll:true});
+      return;
+    }
     const button=event.target.closest('[data-pick-mount]');if(!button)return;
-    applyPlanMount(g,button.dataset.pickMount,index===null?null:[index]);save();closeClassPicker();
-    if(state.page==='plan')calculatePlan(index===null);else{cancelSearch();seedResults=null;renderSeed()}
+    applyPlanMount(g,button.dataset.pickMount,index===null?null:[index]);
+    applyPickerChoice(panel,target);
   };
   panel.querySelector('#mount-search').oninput=event=>{search=event.target.value.trim().toLowerCase();previewId=null;restore();draw()};
   panel.querySelector('#mount-rarity-filter').onchange=event=>{rarity=event.target.value;previewId=null;restore();draw()};
@@ -837,7 +1007,40 @@ function chooseMount(target){
 }
 function classButton(id,target){return `<button type="button" class="class-choice class-tone" style="--class-color:${classColor(id)}" data-class-picker="${target}" aria-label="${target==='config'?'Choose class':target.startsWith('step:')?'Class for step '+(Number(target.slice(5))+1):'Choose character class'}">${classIcon(id)}<span>${esc(label(job(id))||'Class')}</span>${icon('chevron')}</button>`}
 let disposeClassPreview=null,disposeClassPickerState=null;
-function closeClassPicker(){disposeClassPickerState?.();disposeClassPickerState=null;disposeClassPreview?.();disposeClassPreview=null;document.querySelector('#class-drawer')?.remove();document.querySelector('#class-comparison')?.remove()}
+function showPicker(panel,kind,target){
+  const selector='[data-'+kind+'-picker="'+CSS.escape(target)+'"]';
+  panel.dataset.trigger=selector;
+  main.querySelector(selector)?.setAttribute('aria-expanded','true');
+  document.body.append(panel);
+}
+async function applyPickerChoice(panel,target){
+  const view=visibleViewKey;
+  save();closeClassPicker(true);
+  if(target==='modifier'){
+    document.querySelector('#stat-class-control').outerHTML=statModifierControl(growth());
+    renderPlanOutput();
+  }else if(state.page==='plan')await calculatePlan(target==='config');
+  else if(state.page==='seed'){cancelSearch();seedResults=null;renderSeed()}
+  else renderPartyRows();
+  // Recalculation can replace the originating cell. Never steal focus from a later action.
+  if(view!==visibleViewKey||document.querySelector('#class-drawer'))return;
+  const trigger=main.querySelector(panel.dataset.trigger);
+  if(document.activeElement===document.body)trigger?.focus({preventScroll:true});
+  pulse(trigger);
+}
+function closeClassPicker(interactive=false){
+  const panel=document.querySelector('#class-drawer');
+  if(!panel)return;
+  disposeClassPickerState?.();disposeClassPickerState=null;
+  disposeClassPreview?.();disposeClassPreview=null;
+  const comparison=document.querySelector('#class-comparison');
+  const trigger=main.querySelector(panel.dataset.trigger);
+  trigger?.removeAttribute('aria-expanded');
+  if(interactive){
+    dismissPicker(panel,comparison);
+    trigger?.focus({preventScroll:true});
+  }else{panel.remove();comparison?.remove()}
+}
 function statModifierControl(g){
   const id=g.showClassBonuses?g.modifierClassId:'',name=g.showClassBonuses?(id?label(job(id)):'Follow each row'):'Base stats';
   return `<div class="stat-class-control" id="stat-class-control"><span>Stat class</span><button type="button" class="class-choice class-tone" style="--class-color:${classColor(id)}" data-class-picker="modifier" aria-label="Choose stat modifier class">${classIcon(id)}<span>${esc(name)}</span>${icon('chevron')}</button></div>`;
@@ -865,7 +1068,7 @@ function chooseClass(target,selection=[]){
   closeClassPicker();
   const panel=document.createElement('aside');panel.id='class-drawer';panel.className='class-drawer';panel.setAttribute('aria-label','Choose class');
   panel.innerHTML='<div class="drawer-heading"><h2>Choose class</h2><button class="icon-button" data-close-class aria-label="Close class picker">'+icon('close')+'</button></div>'+`<div class="class-picker"><label class="search picker-search"><input id="class-search" aria-label="Search classes" placeholder="Search class"></label><div class="class-tier-tabs"></div><div class="class-results"></div></div>`;
-  document.body.append(panel);
+  showPicker(panel,'class',target);
   const context=classComparisonContext(target,g,selection);
   const growthPreview=state.page==='plan'&&planResult&&(target==='config'||target==='steps'||target.startsWith('step:'));
   const comparison=document.createElement(growthPreview?'div':'aside');
@@ -876,12 +1079,12 @@ function chooseClass(target,selection=[]){
     const original=structuredClone(g),baseline=planResult;
     const indexes=target==='config'?null:target==='steps'?selection.map(Number):[Number(target.slice(5))];
     let painted=false;
-    const hint=()=>{comparison.innerHTML='<strong>Level-up preview</strong><span>Hover a class to compare gains in the table.</span><div class="growth-preview-legend"><b>More</b><b>Less</b><span>Current → Preview</span></div>'};
+    const hint=()=>{comparison.innerHTML='<strong>Level-up preview</strong><span>Hover or use ↑ ↓ to compare gains.</span><div class="growth-preview-legend"><b>More</b><b>Less</b><span>Current → Preview</span></div>'};
     restorePreview=()=>{routePreview.cancel();if(painted){paintPlanRows(baseline,original);painted=false}hint()};
     routePreview=createClassPreview(original,indexes,({plan,result},classId)=>{
       paintPlanRows(result,plan,baseline.rows);painted=true;
       const changed=result.rows.filter((row,index)=>!baseline.rows[index]||compareGrowthRows(baseline.rows[index],row).changed).length;
-      comparison.innerHTML='<strong>'+esc(job(classId).en)+' · Preview</strong><span>'+changed+' rows with different gains</span><div class="growth-preview-legend"><b>More</b><b>Less</b><span>Current → Preview</span></div><small>Skipped rows show unspent gains. Click the class to apply.</small>';
+      comparison.innerHTML='<strong>'+esc(job(classId).en)+' · Preview</strong><span>'+changed+(changed===1?' row':' rows')+' with different gains</span><div class="growth-preview-legend"><b>More</b><b>Less</b><span>Current → Preview</span></div><small>Skipped rows show unspent gains. Click or press Enter to apply.</small>';
     },error=>{restorePreview();comparison.textContent=error.message});
     disposeClassPreview=restorePreview;
     hint();
@@ -889,10 +1092,10 @@ function chooseClass(target,selection=[]){
   let previewId='';
   const preview=id=>{if(id===previewId)return;previewId=id;if(routePreview)routePreview.show(id);else comparison.innerHTML=classComparisonHTML(context,id);panel.querySelectorAll('[data-pick-class]').forEach(button=>button.classList.toggle('preview-class',button.dataset.pickClass===id))};
   panel.onpointerover=e=>{const button=e.target.closest('[data-pick-class]');if(button)preview(button.dataset.pickClass)};
-  panel.onfocusin=e=>{const button=e.target.closest('[data-pick-class]');if(button)preview(button.dataset.pickClass)};
+  panel.addEventListener('focusin',e=>{const button=e.target.closest('[data-pick-class]');if(button)preview(button.dataset.pickClass)});
   if(growthPreview)panel.querySelector('.class-results').onpointerleave=()=>{previewId='';restorePreview();panel.querySelectorAll('.preview-class').forEach(button=>button.classList.remove('preview-class'))};
   if(target==='modifier')panel.querySelector('.picker-search').insertAdjacentHTML('afterend','<div class="modifier-modes"><button data-modifier-mode="base">Base stats</button><button data-modifier-mode="row">Follow each row</button></div>');
-  panel.querySelector('[data-close-class]').onclick=closeClassPicker;
+  panel.querySelector('[data-close-class]').onclick=()=>closeClassPicker(true);
   function draw({tier,search}){
     previewId='';restorePreview?.();
     panel.querySelector('.class-tier-tabs').innerHTML=[['','All'],...classTiers].map(([id,name])=>`<button data-class-tier="${id}" class="${tier===id?'active':''}">${name}</button>`).join('');
@@ -901,16 +1104,20 @@ function chooseClass(target,selection=[]){
   }
   panel.onclick=e=>{
     const mode=e.target.closest('[data-modifier-mode]');
-    if(mode){g.showClassBonuses=mode.dataset.modifierMode==='row';g.modifierClassId='';save();closeClassPicker();document.querySelector('#stat-class-control').outerHTML=statModifierControl(g);renderPlanOutput();return}
-    const tab=e.target.closest('[data-class-tier]');if(tab){pickerState.setTier(tab.dataset.classTier);return}
+    if(mode){g.showClassBonuses=mode.dataset.modifierMode==='row';g.modifierClassId='';applyPickerChoice(panel,target);return}
+    const tab=e.target.closest('[data-class-tier]');
+    if(tab){
+      pickerState.setTier(tab.dataset.classTier);
+      panel.querySelector('[data-class-tier].active')?.focus({preventScroll:true});
+      return;
+    }
     const selected=e.target.closest('[data-pick-class]');if(!selected)return;
     const id=selected.dataset.pickClass;
-    if(target==='modifier'){g.modifierClassId=id;g.showClassBonuses=true;save();closeClassPicker();document.querySelector('#stat-class-control').outerHTML=statModifierControl(g);renderPlanOutput();return}
-    if(target==='config'){applyPlanClass(g,id);seedResults=null}
+    if(target==='modifier'){g.modifierClassId=id;g.showClassBonuses=true}
+    else if(target==='config'){applyPlanClass(g,id);seedResults=null}
     else if(target==='steps'||target.startsWith('step:'))applyPlanClass(g,id,target==='steps'?selection.map(Number):[Number(target.slice(5))]);
     else for(const p of target==='people'?state.people.filter(p=>selection.includes(p.id)):[person(target.slice(7))]){p.classId=id;p.customClass=''}
-    save();closeClassPicker();
-    if(state.page==='plan')calculatePlan(target==='config');else if(state.page==='seed'){cancelSearch();renderSeed()}else renderPartyRows();
+    applyPickerChoice(panel,target);
   };
   const pickerState=bindClassPickerState(panel,draw,classTiers.map(([id])=>id));
   disposeClassPickerState=()=>pickerState.dispose();
@@ -940,6 +1147,13 @@ function bindConfig(){
   document.querySelectorAll('[data-rate]').forEach(el=>el.onchange=()=>{cancelSearch();const values=[...document.querySelectorAll('[data-rate]')];g.rates=values.map(e=>e.value===''?null:Number(e.value));if(g.rates.every(v=>v===null))g.rates=null;planResult=null;seedResults=null;save();if(state.page==='plan')calculatePlan()});
   document.querySelectorAll('[data-stat]').forEach(el=>el.onchange=()=>{cancelSearch();g.stats[Number(el.dataset.stat)]=el.value===''?null:Number(el.value);planResult=null;seedResults=null;save();if(state.page==='plan')calculatePlan()});
 }
+function submittedSeed(event){
+  event.preventDefault();
+  const value=new FormData(event.target).get('seed');
+  if(Number(value)>0x7fffffff){playCue('error');toast('Seed must be between 0 and 0x7fffffff');return}
+  playCue('confirm');
+  return value;
+}
 function renderSeed(){retainView(draw_renderSeed)}
 function draw_renderSeed(){
   const g=growth();
@@ -950,7 +1164,7 @@ function draw_renderSeed(){
     <section class="card form-card"><div class="plan-header" style="margin:0"><h2>Already have a seed?</h2><form id="known-seed" class="seed-controls"><input name="seed" aria-label="Known seed" placeholder="0x7fa1660c" value="${esc(g.seed)}" required pattern="(?:0[xX][0-9a-fA-F]{1,8}|[0-9]+)"><button class="btn" type="submit">Open plan</button></form></div></section>`;
   bindConfig();
   document.querySelector('#find-seed').onclick=runSearch;
-  document.querySelector('#known-seed').onsubmit=e=>{e.preventDefault();const v=new FormData(e.target).get('seed');if(Number(v)>0x7fffffff){toast('Seed must be between 0 and 0x7fffffff');return}addPlan(g,{seed:v});state.page='plan';save();calculatePlan()};
+  document.querySelector('#known-seed').onsubmit=e=>{const v=submittedSeed(e);if(!v)return;addPlan(g,{seed:v});state.page='plan';save();calculatePlan()};
   if(seedResults)showSeeds(seedResults);
   if(previous)window.scrollTo({left:scrollX,top:scrollY,behavior:'instant'});
 }
@@ -982,7 +1196,7 @@ async function calculatePlan(refreshConfig=false){
   if(g.seed===''){planResult=null;save();render();return}
   prepareSteps(g);g.selectedStep=Math.min(g.selectedStep,g.steps.length-1);save();
   try{const result=await simulatePlan(structuredClone(g));if(revision!==planRevision||state.activePlan!==g.id)return;planResult=result;if(state.page==='plan'){if(main.dataset.planId===g.id){if(refreshConfig){const scrollY=window.scrollY;main.querySelector('.config-card').outerHTML=configHTML(g,true);bindConfig();main.querySelector('#plan-target').min=g.level+1;main.querySelector('#plan-target').value=g.targetLevel;window.scrollTo({top:scrollY,behavior:'instant'})}renderPlanOutput()}else render()}}
-  catch(error){if(revision!==planRevision)return;planResult=null;render();toast(error.message)}
+  catch(error){if(revision!==planRevision)return;planResult=null;render();playCue('error');toast(error.message)}
 }
 function statSummary(row,title,g){
   const selected=title==='Selected',level=selected?row.beforeLevel:row.level;
@@ -1007,7 +1221,7 @@ function draw_renderPlan(){
     `<div class="plan-header"><form id="plan-seed" class="seed-controls"><label class="field">Seed<input name="seed" aria-label="Plan seed" placeholder="Enter seed" value="${esc(g.seed)}" required pattern="(?:0[xX][0-9a-fA-F]{1,8}|[0-9]+)"></label><button class="btn primary">Simulate</button></form><div class="plan-view-controls"><label class="view-toggle"><input type="checkbox" id="show-rng" ${g.showRng?'checked':''}>RNG</label><label class="view-toggle"><input type="checkbox" id="show-stats" ${g.showStats?'checked':''}>Stats</label>${statModifierControl(g)}<label class="field target-level">To level<input id="plan-target" type="number" min="${g.level+1}" max="99" value="${g.targetLevel}"></label></div></div><div id="plan-output"></div>`;
   bindConfig();
   document.querySelector('#plan-name').oninput=e=>{g.name=e.target.value;save();sidebar()};
-  document.querySelector('#plan-seed').onsubmit=e=>{e.preventDefault();const value=new FormData(e.target).get('seed');if(Number(value)>0x7fffffff){toast('Seed must be between 0 and 0x7fffffff');return}g.seed=value;calculatePlan()};
+  document.querySelector('#plan-seed').onsubmit=e=>{const value=submittedSeed(e);if(!value)return;g.seed=value;calculatePlan()};
   document.querySelector('#plan-target').onchange=e=>{if(!e.target.reportValidity())return;g.targetLevel=Number(e.target.value);calculatePlan()};
   for(const [id,key]of [['show-rng','showRng'],['show-stats','showStats']])document.querySelector('#'+id).onchange=e=>{g[key]=e.target.checked;save();renderPlanOutput()};
   renderPlanOutput();
@@ -1034,6 +1248,8 @@ function renderPlanOutput(){
         const current=activePlan();current.selectedStep=Number(el.dataset.selectStep);save();
         output.querySelectorAll('[data-plan-row]').forEach(row=>{const selected=Number(row.dataset.planRow)===current.selectedStep;row.classList.toggle('selected-step',selected);row.querySelector('[data-select-step]').checked=selected});
         output.querySelector('#plan-summaries').innerHTML=statSummary(planResult.rows[current.selectedStep],'Selected',current)+statSummary(planResult.rows.at(-1),'Final',current);
+        pulse(el.closest('.level-select'));
+        reveal(output.querySelector('#plan-summaries > :first-child'),-6,0);
       }
     };
     output.querySelector('#save-plan-person').onclick=linkPlan;
@@ -1080,8 +1296,18 @@ function linkPlan(){
   modal('Link plan to party',`<form id="link-form" class="dialog-body"><label class="field">Character<select name="personId"><option value="">Add ${esc(preset(g.characterId).name)}</option>${state.people.map(p=>`<option value="${p.id}" ${g.personId===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label><div class="dialog-footer"><div class="right"><button class="btn primary">Link character</button></div></div></form>`);
   document.querySelector('#link-form').onsubmit=e=>{e.preventDefault();let p=person(new FormData(e.target).get('personId'));if(!p){p={id:uid(),list:state.activeList,name:label(preset(g.characterId)),level:g.level,target:g.targetLevel,presetId:g.characterId,classId:g.classId,customClass:'',note:'',color:''};state.people.push(p)}p.presetId=g.characterId;g.personId=p.id;linkPlanToParty(state,p.list,g.id);save();dialog.close();sidebar();toast('Plan linked to '+p.name)};
 }
-function togglePlanStep(index){const plan=activePlan(),step=plan.steps[index];if(!step||step.classSkip)return;setPlanStepKind(plan,[index],step.kind==='exam'?'level':'exam');calculatePlan()}
-function completePlanSteps(indexes,completed){markPlanSteps(activePlan(),indexes,completed);save();renderPlanOutput()}
+async function togglePlanStep(index){
+  const plan=activePlan(),step=plan.steps[index];if(!step||step.classSkip)return;
+  const restore=step.kind==='exam';
+  setPlanStepKind(plan,[index],restore?'level':'exam');
+  await calculatePlan();
+  if(main.dataset.planId===plan.id)pulse(main.querySelector('[data-plan-skip="'+index+'"]'));
+}
+function completePlanSteps(indexes,completed){
+  markPlanSteps(activePlan(),indexes,completed);save();renderPlanOutput();
+  if(indexes.length===1)pulse(main.querySelector('[data-plan-complete="'+indexes[0]+'"]'));
+  pulse(main.querySelector('.plan-progress-count strong'));
+}
 function confirmPlanReset(){
   const plan=activePlan();
   const name=plan.name.trim()||label(preset(plan.characterId));
@@ -1108,6 +1334,11 @@ function confirmPlanReset(){
   };
 }
 events.on(document,'click',async e=>{
+  if(e.target.closest('[data-new-plan-group]')){editPlanGroup();return}
+  const editGroup=e.target.closest('[data-edit-plan-group]');
+  if(editGroup){editPlanGroup(state.planGroups.find(group=>group.id===editGroup.dataset.editPlanGroup));return}
+  const groupPlan=e.target.closest('[data-add-group-plan]');
+  if(groupPlan){chooseCharacter('new-plan',groupPlan.dataset.addGroupPlan);return}
   if(e.target.closest('[data-reset-plan]')){confirmPlanReset();return}
   if(e.target.closest('[data-link-party-plans]')){choosePartyPlans();return}
   const partyStep=e.target.closest('[data-party-step-complete]');
@@ -1179,7 +1410,10 @@ events.on(document,'click',async e=>{
   const obs=e.target.closest('[data-observation]');if(obs){cancelSearch();const [r,c]=obs.dataset.observation.split(',').map(Number),row=growth().observations[r];row[c]=row[c]===null?0:row[c]>=2?null:row[c]+1;seedResults=null;save();renderSeed();return}
   const removeObs=e.target.closest('[data-remove-observation]');if(removeObs){cancelSearch();growth().observations.splice(Number(removeObs.dataset.removeObservation),1);seedResults=null;save();renderSeed();return}
   const candidate=e.target.closest('[data-use-seed]');if(candidate){await useSeed(growth(),Number(candidate.dataset.useSeed));return}
-  const skipIndex=planSkipClickIndex(e);if(skipIndex!==null){togglePlanStep(skipIndex);return}
+  const skipIndex=planSkipClickIndex(e);if(skipIndex!==null){
+    if(!e.target.closest('[data-plan-skip]'))playCue('select');
+    togglePlanStep(skipIndex);return
+  }
   const detail=e.target.closest('[data-detail-step]');if(detail){const step=activePlan().steps[Number(detail.dataset.detailStep)];step.expanded=!step.expanded;save();renderPlanOutput();return}
   const action=e.target.closest('[data-action]')?.dataset.action;
   if(action==='merge-rows')mergeSelectedRows();
@@ -1215,7 +1449,7 @@ function replaceJournal(payload,clear=false){
   }
   location.reload();
 }
-events.on(dialog,'click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()}});
+events.on(dialog,'click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom){playCue('back');dialog.close()}}});
 migrateState();
 let firstMount=true;
 history.register('journal',journalSnapshot(state),snapshot=>{
@@ -1234,6 +1468,7 @@ export function mount(){
   if(state.page==='plan'&&activePlan().seed!=='')calculatePlan();
 }
 export function unmount(){
+  finishSidebarDrag(false);
   rememberPageView();visibleViewKey='';
   cancelSearch();++planRevision;closeClassPicker();clearRowSelection();
   disposeMap?.();disposeMap=null;
