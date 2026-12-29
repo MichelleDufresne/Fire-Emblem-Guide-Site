@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { characters as presets, classes } from '../dist/data.js';
 import { portraits } from '../dist/character-meta.js';
+import { addRecruitmentPortraits } from './recruitment-portraits.mjs';
+import { addSpecialLoadouts } from './recruitment-special.mjs';
 import { classIcons } from '../dist/class-icons.js';
 import { addSalvationProfiles } from './salvation.mjs';
 import { skillDescriptions, phrases, negotiations, titles } from './recruitment-english.mjs';
@@ -112,7 +114,9 @@ for(const raw of guide.characters){
     return {route:id,status:r.status,contact:tr(r.chapter),joining:tr(r.joining),fame,support,famePoints:renownPoints[fame]??null,supportPoints:supportPoints[support]??null,requirements:[...new Set(requirements)],quests,deadlines:facts.filter(f=>['限时','时间限制','限制'].includes(f.label)).map(f=>tr(f.value)),reference:panel,
       timing:t?{kind:t.status,first:t.first,repeat:t.repeat,contactChapter:t.contactChapter,gateChapter:t.gateChapter,notBefore:t.notBefore,supportPoints:t.supportPoints,questGates:t.questGates.map(q=>({...q,name:tr(q.name),date:tr(q.date)})),preparation:t.steps.map(tr)}:null};
   });
-    const personal=(c.learning||[]).map(s=>{
+  // Use the same playable variants as the Learnable Skills tab. Some skill
+  // IDs are internal copies with the same name, effect and unlock level.
+  const personal=(c.learning||[]).filter(s=>includeLearning(raw.pid,s)).map(s=>{
     const en={...englishSkills[s.id],...profile.skillTexts[s.id]},name=skillName(s.id),description=en.description||skillDescriptions[s.id];
     if(!name||!description)throw Error('Missing English skill: '+s.id);
     if(!skillIcons[s.id])throw Error('Missing skill icon: '+s.id);
@@ -138,12 +142,15 @@ for(const raw of guide.characters){
     special:raw.special.map(s=>({...s,chapter:tr(s.chapter),condition:tr(s.condition),joining:tr(s.joining),levelText:tr(s.levelText)}))});
 }
 addSalvationProfiles(result, { itemRef, jobRef, englishSkills, skillIcons, asset });
+addSpecialLoadouts(result, jobRef);
+addRecruitmentPortraits(result, assets);
 if(missing.size){console.log('Untranslated text:',JSON.stringify([...missing],null,2));process.exitCode=1;}else{
   const data={routes:routes.map(([id,,name,pid])=>({id,name,portrait:portraits[pid]})),icons:iconSet,characters:result,skills:[...learnedSkills.values()],classes:[...usedJobs].map(id=>jobs.get(id)),items:[...usedItems].map(id=>items.get(id))};
   fs.writeFileSync(path.join(output,'data.json'),JSON.stringify(data));
   fs.writeFileSync(path.join(output,'assets.json'),JSON.stringify(Object.fromEntries(assets),null,2));
   const queue=[...assets];let downloaded=0;
-  async function worker(){while(queue.length){const [file,url]=queue.shift(),target=path.join(output,file);if(fs.existsSync(target))continue;const response=await fetch('https://fireemblem.top'+url);if(!response.ok)throw Error(`Asset ${url}: ${response.status}`);fs.writeFileSync(target,Buffer.from(await response.arrayBuffer()));downloaded++;}}
+  fs.mkdirSync(path.join(output,'portraits'),{recursive:true});
+  async function worker(){while(queue.length){const [file,url]=queue.shift(),target=path.join(output,file);if(fs.existsSync(target))continue;const response=await fetch(new URL(url,'https://fireemblem.top'));if(!response.ok)throw Error(`Asset ${url}: ${response.status}`);fs.writeFileSync(target,Buffer.from(await response.arrayBuffer()));downloaded++;}}
   await Promise.all([worker(),worker(),worker(),worker()]);
   console.log(`Recruitment: ${result.length} characters, ${result.reduce((n,c)=>n+c.skills.length,0)} skills, ${usedItems.size} items, ${assets.size} local assets (${downloaded} downloaded).`);
 }

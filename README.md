@@ -52,6 +52,8 @@ Drag a plan by its handle onto a group, or right-click a plan and choose **Move 
 | Fortune’s Weave | Link parties to growth plans, compare classes and mounts, record level gains, and estimate license needs. | Look up recruitment conditions, search the map, mark locations, and track quests and field notes. |
 | Three Houses | Manage several playthroughs, plan certifications, and track class changes and seal requirements. | Follow route-specific chapters and Cindered Shadows, review battle maps, and bookmark reference entries. |
 
+In Fortune’s Weave, open **Recruitment** and select **5 years later** under **All portraits** to switch the entire roster. Expand a character to switch just their portrait. **Original** restores the early appearance. The guide keeps the original portrait for characters without a separate later image.
+
 ## Moving to another PC
 
 Use **Export** in each game and transfer the JSON files separately from the application. Open the same game on the new PC, choose **Import**, review the filename and game, and select **Import and replace**. Check your parties or playthroughs before clearing the old copy.
@@ -105,6 +107,8 @@ The development executable reads the adjacent `dist/` directory. The checks cove
 The optional map, mount, and recruitment generators accept a source directory as their first argument. Raw source snapshots are separate from the repository. The packaged catalogs are sufficient for normal use, builds, and tests.
 
 ## Data sources and credits
+
+Fortune’s Weave DLC portraits and later appearances come from [Fire Emblem Wiki](https://fireemblemwiki.org/wiki/Jurah#Gallery). The guide uses the five-year references for [Troy](https://annasnotebook.net/en/characters/troy/) and [Maxim](https://annasnotebook.net/en/characters/jester/) from Anna’s Notebook. The [asset manifest](dist/recruitment/assets.json) lists the individual image sources.
 
 The Fortune’s Weave growth engine and data identify [Fire Emblem Tools](https://fireemblem.top/growth-seed) as their source. The guide also draws on [Anna’s Notebook](https://annasnotebook.net/) and [Yupha’s Temple](https://yuphastemple.com/). Three Houses references include [FE3H.com](https://www.fe3h.com/), [Fedatamine](https://houses.fedatamine.com/), [Fire Emblem Wiki](https://fireemblemwiki.org/), and [Fire Emblem Archives](https://fireemblemarchives.com/).
 

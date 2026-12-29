@@ -9,7 +9,37 @@ const paths={chevron:'m9 5 7 7-7 7',down:'m5 9 7 7 7-7',close:'m6 6 12 12M6 18 1
 const icon=name=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
 const img = (src, cls='', alt='') => src?`<img src="${esc(src)}" class="${cls}" alt="${esc(alt)}" loading="lazy" decoding="async">`:'';
 const number = n => Number(n).toLocaleString('en-US');
-export function createCatalog(data){return {data,classes:new Map(data.classes.map(c=>[c.id,c])),items:new Map(data.items.map(i=>[i.id,i])),skills:new Map(data.skills.map(s=>[s.id,s]))};}
+export function createCatalog(data){
+  const index=entries=>new Map(entries.map(entry=>[entry.id,entry]));
+  return {data,characters:index(data.characters),classes:index(data.classes),items:index(data.items),skills:index(data.skills),
+    laterIds:data.characters.filter(c=>c.laterPortrait).map(c=>c.id)};
+}
+export function portraitFor(c,state){
+  const later=c.laterPortrait && state.laterPortraits?.has(c.id);
+  return {
+    era:later?'later':'original',
+    thumbnail:later?c.laterPortrait:c.portrait,
+    art:later?(c.laterArt||c.laterPortrait):c.art,
+    alt:later?c.name+' · 5 years later':c.name
+  };
+}
+export function allPortraitsEra(catalog,state){
+  const count=state.laterPortraits?.size||0;
+  return !count?'original':count===catalog.laterIds.length?'later':'mixed';
+}
+function eraButtons(era,label){
+  return `<div class="rg-era" role="group" aria-label="${esc(label)}">
+    <button type="button" data-rg-era="original" aria-pressed="${era==='original'}">Original</button>
+    <button type="button" data-rg-era="later" aria-pressed="${era==='later'}">5 years later</button>
+  </div>`;
+}
+function profilePortrait(c,state){
+  const {era,art,alt}=portraitFor(c,state);
+  return `<div class="rg-portrait">
+    <div class="rg-profile-art${c.fixedLevel?' rg-bust':''}">${img(art,'',alt)}</div>
+    ${c.laterPortrait?eraButtons(era,c.name+' portrait'):'<small>Only one portrait</small>'}
+  </div>`;
+}
 export function earliest(route,playthrough='first'){
   if(route.status==='unavailable')return 'Unavailable';
   const chapter=route.timing?.[playthrough];
@@ -24,7 +54,19 @@ function chapterOrder(text=''){
 }
 const isSpecial = state => state.route === 'special';
 const aliases = new Map(characters.map(c => [c.id, c.name + (c.fixedLevel ? ' 神将 神位' : '')]));
-function firstSpecial(c){return [...c.special].sort((a,b)=>chapterOrder(a.chapter)-chapterOrder(b.chapter))[0];}
+function orderedSpecial(c){return [...c.special].sort((a,b)=>chapterOrder(a.chapter)-chapterOrder(b.chapter));}
+function firstSpecial(c){return orderedSpecial(c)[0];}
+function specialLoadout(c,event){
+  if(c.update && event.id==='salvation')return (c.salvationRecords||c.records)[0];
+  return event.reference;
+}
+function loadoutLabel(c,event,ref,special){
+  const level='Lv. '+ref.level;
+  if(!special)return 'Ch. '+ref.chapter+' · '+level;
+  if(ref.section)return 'Sec. '+ref.section+' · '+level;
+  if(c.fixedLevel)return 'Fixed · '+level;
+  return event.level==null?'Sample · '+level:level;
+}
 export function recruitmentOrder(c,state){
   if(isSpecial(state))return chapterOrder(firstSpecial(c)?.chapter);
   const route=c.recruitment.find(r=>r.route===state.route);
@@ -89,10 +131,15 @@ export function learnableHTML(c,catalog,state){
     }).join('')}</div>`:`<div class="rg-learning-empty"><p>No matching skills.</p><button type="button" data-rg-skill-reset>Clear search</button></div>`}
   </section>`;
 }
-function specialCards(c) {
-  return c.special.length ? `<div class="rg-special-grid">${c.special.map(s => `<article class="rg-special-card">
+function specialCards(c,catalog) {
+  return c.special.length ? `<div class="rg-special-grid">${orderedSpecial(c).map(s => `<article class="rg-special-card">
     <header><b>${esc(s.chapter)}</b><span class="rg-status ${s.kind}">${s.kind==='temporary'?'Temporary ally':s.kind==='rejoin'?'Rejoins':'Permanent recruitment'}</span></header>
     ${fact('Requirements',s.condition)}${fact('Joining event',s.joining)}${fact('Joining level',s.levelText)}
+    ${s.reference?`<div class="rg-event-loadout">
+      <div>${classChip(s.reference.classId,catalog)}<b>${loadoutLabel(c,s,s.reference,true)}</b>
+        <a href="${esc(s.reference.source)}" target="_blank" rel="noreferrer">Stat source</a></div>
+      ${statStrip(s.reference.stats,true)}
+    </div>`:''}
     ${s.mapQuest?`<button class="btn small" data-page="map" data-recruit-quest="${esc(s.mapQuest)}">View on map</button>`:''}
   </article>`).join('')}</div>` : '';
 }
@@ -107,18 +154,19 @@ function salvationRecords(c,catalog){
 }
 
 function overviewHTML(c,catalog,state){
-  const salvation = c.update ? `<section>${sectionTitle('Salvation · '+c.update)}${specialCards(c)}</section>${salvationRecords(c,catalog)}` : '';
+  const salvation = c.update ? `<section>${sectionTitle('Salvation · '+c.update)}${specialCards(c,catalog)}</section>${salvationRecords(c,catalog)}` : '';
   if(c.fixedLevel)return salvation;
   const levels=new Set(c.recruitment.flatMap(r=>r.reference?[r.reference.level]:[]));
   const rows=state.allLevels.has(c.id)?c.records:c.records.filter(r=>r.change||levels.has(r.level)||r.level===c.records.at(-1)?.level);
   return `${salvation}<div class="rg-detail-columns"><section>${sectionTitle('Base stats & growth')}<div class="rg-table-scroll"><table class="rg-stats-table"><thead><tr><th>Attribute</th>${stats.map((s,i)=>`<th data-stat="${i}">${s}</th>`).join('')}<th>Total</th></tr></thead><tbody><tr><th>Personal base</th>${c.base.map((v,i)=>`<td data-stat="${i}">${v}</td>`).join('')}<td>${c.base.reduce((a,b)=>a+b,0)}</td></tr><tr><th>Personal growth</th>${c.growthBase.map((v,i)=>`<td data-stat="${i}">${v}%</td>`).join('')}<td>${c.growthBase.reduce((a,b)=>a+b,0)}%</td></tr>${c.growthBonus?`<tr><th>With personal ability</th>${c.growth.map((v,i)=>`<td data-stat="${i}">${v}%</td>`).join('')}<td>${c.growth.reduce((a,b)=>a+b,0)}%</td></tr>`:''}</tbody></table></div></section>
     <section>${sectionTitle('Favorite gifts')}<div class="rg-gifts">${c.gifts.length?c.gifts.map(g=>`<div>${itemChip(g.itemId,catalog)}<small>${number(g.price)} G</small></div>`).join(''):'<p class="rg-muted">No favorite gifts recorded.</p>'}</div></section></div>
-    <section>${sectionTitle('Recruitment by route')}<div class="rg-route-grid">${c.recruitment.map(r=>routeCard(c,r,catalog,state.route,state.playthrough)).join('')}</div>${c.update?'':specialCards(c)}</section>
+    <section>${sectionTitle('Recruitment by route')}<div class="rg-route-grid">${c.recruitment.map(r=>routeCard(c,r,catalog,state.route,state.playthrough)).join('')}</div>${c.update?'':specialCards(c,catalog)}</section>
     <section class="rg-loadouts"><div class="rg-section-toolbar">${sectionTitle(c.update?'Part I reference levels':'Joining & level loadouts')}<label><input type="checkbox" data-rg-levels="${esc(c.id)}" ${state.allLevels.has(c.id)?'checked':''}> All ${c.records.length} levels</label></div><div class="rg-table-scroll"><table class="rg-loadout-table"><thead><tr><th>Level</th><th>Joining record</th><th>Class</th>${stats.map(s=>`<th>${s}</th>`).join('')}<th>Total</th><th>Equipment & items</th></tr></thead><tbody>${rows.map(r=>`<tr class="${levels.has(r.level)?'rg-join-level':''}"><th>Lv. ${r.level}</th><td><div class="rg-record-routes">${c.recruitment.filter(x=>x.reference?.level===r.level).map(x=>{const route=catalog.data.routes.find(t=>t.id===x.route);return `<span title="${route.name} · Chapter ${x.reference.chapter}">${img(route.portrait)}${route.name} · Ch. ${x.reference.chapter}</span>`;}).join('')||'—'}</div></td><td>${classChip(r.classId,catalog)}</td>${r.stats.map((v,i)=>`<td data-stat="${i}">${v}</td>`).join('')}<td><b>${r.stats.reduce((a,b)=>a+b,0)}</b></td><td><div class="rg-items">${r.items.map(id=>itemChip(id,catalog)).join('')}</div></td></tr>`).join('')}</tbody></table></div></section>`;
 }
 export function characterDetails(c,catalog,state){
   const tab=c.fixedLevel?'overview':state.detailTabs?.get(c.id)||'overview',key=encodeURIComponent(c.id);
-  return `<div class="rg-detail"><div class="rg-profile"><div class="rg-profile-art">${img(c.art,'',c.name)}</div><div class="rg-profile-main"><div class="rg-eyebrow">${c.update ? esc(c.update)+' · ' : ''}${esc(c.title)||'Character dossier'}</div><h2>${esc(c.name)}</h2>${classChip(c.classId,catalog)}${c.intro?`<p class="rg-intro">${esc(c.intro)}</p>`:''}<dl class="rg-bio">${[['Birth year',c.birth],['Birthday',c.birthday],['Height',c.height?`${c.height} cm`:'']].filter(([,v])=>v).map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+  const profileClass=isSpecial(state)&&c.special.length?specialLoadout(c,firstSpecial(c))?.classId??c.classId:c.classId;
+  return `<div class="rg-detail"><div class="rg-profile">${profilePortrait(c,state)}<div class="rg-profile-main"><div class="rg-eyebrow">${c.update ? esc(c.update)+' · ' : ''}${esc(c.title)||'Character dossier'}</div><h2>${esc(c.name)}</h2>${classChip(profileClass,catalog)}${c.intro?`<p class="rg-intro">${esc(c.intro)}</p>`:''}<dl class="rg-bio">${[['Birth year',c.birth],['Birthday',c.birthday],['Height',c.height?`${c.height} cm`:'']].filter(([,v])=>v).map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
     <div class="rg-aptitudes">${c.aptitudes.map(a=>`<span class="rg-aptitude ${a.value>0?'strength':a.value<0?'weakness':''}" title="${esc(a.name)} · ${a.value>0?'Strength':a.value<0?'Weakness':'Neutral'}"><span>${esc(a.name)}</span><b>${a.rank}</b>${a.value>0?'<em>↑</em>':a.value<0?'<em>↓</em>':''}</span>`).join('')}</div></div>${profileTraits(c)}</div>
     <div class="rg-detail-tabs" role="tablist" aria-label="${esc(c.name)} abilities">
       ${(c.fixedLevel ? [['overview','Recruitment & stats']] : [['overview','Overview'],['learning','Learnable Skills']]).map(([id,label])=>`<button type="button" role="tab" id="rg-tab-${key}-${id}" aria-controls="rg-panel-${key}" aria-selected="${tab===id}" tabindex="${tab===id?0:-1}" data-rg-detail-tab="${id}">${label}${id==='learning'?`<span>${characterSkills(c).length}</span>`:''}</button>`).join('')}
@@ -135,16 +183,24 @@ export function visibleCharacters(catalog,state){
     if(state.maxRenown!==''&&!special&&r.fame!=null&&r.fame>Number(state.maxRenown))return false;
     if(!term)return true;
     const current=special?c.special:[r];
-    return [c.name,aliases.get(c.id),c.update,catalog.classes.get(c.classId)?.name,...current.flatMap(r=>[r.contact,r.joining,r.condition,r.chapter,...r.requirements||[]]),...c.skills.map(s=>s.name)].filter(Boolean).join(' ').toLocaleLowerCase().includes(term);
+    const classNames=special?current.map(event=>catalog.classes.get(specialLoadout(c,event)?.classId)?.name):[catalog.classes.get(c.classId)?.name];
+    return [c.name,aliases.get(c.id),c.update,...classNames,...current.flatMap(r=>[r.contact,r.joining,r.condition,r.chapter,...r.requirements||[]]),...c.skills.map(s=>s.name)].filter(Boolean).join(' ').toLocaleLowerCase().includes(term);
   }).sort((a,b)=>recruitmentOrder(a,state)-recruitmentOrder(b,state));
 }
 export function listHTML(catalog,state){
   const visible=visibleCharacters(catalog,state),groups=isSpecial(state)?['special']:['story','tutorial','recruitable','temporary','unavailable'];
-  return `<div class="rg-results-bar"><span><b>${visible.length}</b> characters</span><button data-rg-collapse>Collapse all</button></div>${!visible.length?`<div class="rg-no-results"><h2>No matching characters</h2><button data-rg-reset>Clear filters</button></div>`:groups.map(status=>{
+  return `<div class="rg-results-bar">
+    <span><b>${visible.length}</b> ${visible.length===1?'character':'characters'}</span>
+    <div class="rg-all-portraits"><span>All portraits</span>${eraButtons(allPortraitsEra(catalog,state),'All portraits')}</div>
+    <button data-rg-collapse>Collapse all</button>
+  </div>${!visible.length?`<div class="rg-no-results"><h2>No matching characters</h2><button data-rg-reset>Clear filters</button></div>`:groups.map(status=>{
     const entries=visible.filter(c=>status==='special'||c.recruitment.find(r=>r.route===state.route).status===status);if(!entries.length)return '';
-    return `<section class="rg-group"><div class="rg-group-heading"><h2>${statusNames[status]}<span>${entries.length}</span></h2></div><div class="rg-list-heading rg-summary-grid"><span>Character</span><span>Requirements</span><span>Joining time & recruitment</span><span>Recorded loadout</span><span>Recorded stats</span><span></span></div>${entries.map(c=>{
-      const r=c.recruitment.find(r=>r.route===state.route),ref=r?.reference||(status==='special'&&c.update?(c.salvationRecords||c.records)[0]:null),open=state.expanded.has(c.id),special=status==='special';
-      return `<details class="rg-character" data-rg-character="${esc(c.id)}" ${open?'open':''}><summary class="rg-summary-grid"><span class="rg-character-name">${img(c.portrait,'rg-avatar',c.name)}<span><strong>${esc(c.name)}</strong><small>${special&&c.update?'Permanent in Part III':special?c.special.map(s=>s.kind==='temporary'?'Temporary':s.kind==='rejoin'?'Rejoins':'Permanent').filter((v,i,a)=>a.indexOf(v)===i).join(' · '):statusNames[r.status]}</small></span></span><span class="rg-badges" data-label="Requirements">${special?esc(c.update||'Special'):requirementBadges(r,catalog)||'<span class="rg-muted">—</span>'}</span><span class="rg-joining" data-label="Joining time"><b>${esc(special?firstSpecial(c).chapter:earliest(r,state.playthrough))}</b>${r?.timing?'<small>Earliest estimate</small>':''}${recruitmentBrief(c,state)}</span><span class="rg-recorded" data-label="Recorded loadout">${ref?`<b>${special ? (ref.section ? 'Sec. '+ref.section : 'Fixed') : 'Ch. '+ref.chapter} · Lv. ${ref.level}</b>${classChip(ref.classId,catalog)}`:'<span class="rg-muted">—</span>'}</span><span class="rg-row-stats">${statStrip(ref?.stats,true)}</span><span class="rg-expand">${icon('chevron')}</span></summary><div class="rg-detail-host">${open?characterDetails(c,catalog,state):''}</div></details>`;
+    return `<section class="rg-group"><div class="rg-group-heading"><h2>${statusNames[status]}<span>${entries.length}</span></h2></div><div class="rg-list-heading rg-summary-grid"><span>Character</span><span>Requirements</span><span>Joining time & recruitment</span><span>${isSpecial(state)?'Class & level':'Recorded loadout'}</span><span>${isSpecial(state)?'Reference stats':'Recorded stats'}</span><span></span></div>${entries.map(c=>{
+      const special=status==='special',open=state.expanded.has(c.id);
+      const r=special?firstSpecial(c):c.recruitment.find(r=>r.route===state.route);
+      const ref=special?specialLoadout(c,r):r.reference;
+      const {thumbnail,alt}=portraitFor(c,state);
+      return `<details class="rg-character" data-rg-character="${esc(c.id)}" ${open?'open':''}><summary class="rg-summary-grid"><span class="rg-character-name">${img(thumbnail,'rg-avatar',alt)}<span><strong>${esc(c.name)}</strong><small>${special&&c.update?'Permanent in Part III':special?c.special.map(s=>s.kind==='temporary'?'Temporary':s.kind==='rejoin'?'Rejoins':'Permanent').filter((v,i,a)=>a.indexOf(v)===i).join(' · '):statusNames[r.status]}</small></span></span><span class="rg-badges" data-label="Requirements">${special?esc(c.update||'Special'):requirementBadges(r,catalog)||'<span class="rg-muted">—</span>'}</span><span class="rg-joining" data-label="Joining time"><b>${esc(special?r.chapter:earliest(r,state.playthrough))}</b>${r?.timing?'<small>Earliest estimate</small>':''}${recruitmentBrief(c,state)}</span><span class="rg-recorded" data-label="Recorded loadout">${ref?`<b>${loadoutLabel(c,r,ref,special)}</b>${classChip(ref.classId,catalog)}`:'<span class="rg-muted">—</span>'}</span><span class="rg-row-stats">${statStrip(ref?.stats,true)}</span><span class="rg-expand">${icon('chevron')}</span></summary><div class="rg-detail-host">${open?characterDetails(c,catalog,state):''}</div></details>`;
     }).join('')}</section>`;
   }).join('')}${isSpecial(state)&&!state.query?updateNotes():''}`;
 }

@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { characters } from '../dist/data.js';
-import { createCatalog, characterDetails, controlsHTML, listHTML, visibleCharacters, earliest, recruitmentOrder, recruitmentBrief, learnableHTML } from '../dist/features/recruitment/view.js';
+import { portraits } from '../dist/character-meta.js';
+import { addRecruitmentPortraits } from './recruitment-portraits.mjs';
+import { addSpecialLoadouts } from './recruitment-special.mjs';
+import { createCatalog, characterDetails, controlsHTML, listHTML, visibleCharacters, earliest, recruitmentOrder, recruitmentBrief, learnableHTML, portraitFor, allPortraitsEra } from '../dist/features/recruitment/view.js';
 import { characterSkills, learningGroups, skillRequirement, skillParameters } from '../dist/features/recruitment/learning.js';
 
 const dist=path.resolve(import.meta.dirname,'../dist');
@@ -50,6 +53,8 @@ for(const c of data.characters){
   }
   for(const s of c.special)for(const key of ['chapter','condition','joining','levelText'])english(s[key],c.name+' '+key);
   for(const s of [...c.skills,...c.crests]){english(s.name,c.name);english(s.description,c.name);if(s.icon||!c.fixedLevel)asset(s.icon);}
+  const cards=c.skills.map(s=>JSON.stringify([s.name,s.description,s.level>1?s.level:'Initial']));
+  assert.equal(new Set(cards).size,cards.length,c.name+' duplicate personal ability cards');
   for(const a of c.aptitudes){english(a.name,c.name);assert.ok([-1,0,1].includes(a.value));assert.match(a.rank,/^(?:[A-ES]\+?|—)$/);}
   c.gifts.forEach(g=>assert.ok(catalog.items.has(g.itemId)));
   assert.equal(new Set(c.records.map(l=>l.level)).size,c.records.length);
@@ -74,6 +79,7 @@ for(const c of data.characters){
     english(skillRequirement(entry),c.name+' skill requirement');
   }
   const personal=learningGroups(c,catalog).flatMap(g=>g.skills);
+  for(const skill of c.skills)assert.ok(personal.some(s=>s.id===skill.id),c.name+' personal skill missing from Learnable Skills: '+skill.id);
   assert.equal(personal.length,characterSkills(c).length,c.name+' character learning groups');
   assert.ok(personal.every(s=>!s.common),c.name+' common skills must be excluded');
   state.detailTabs.set(c.id,'learning');
@@ -97,6 +103,58 @@ for(const route of [...data.routes.map(r=>r.id),'special']){
   for(const mode of ['first','repeat']){state.playthrough=mode;html(controlsHTML(catalog,state),route+' controls');html(listHTML(catalog,state),route+' list');}
 }
 const find=name=>data.characters.find(c=>c.name===name);
+const laterCharacters=data.characters.filter(c=>c.laterPortrait);
+assert.equal(laterCharacters.length,46);
+assert.equal(new Set(laterCharacters.map(c=>c.laterPortrait)).size,laterCharacters.length);
+const portraitAssets=new Map();
+const rebuilt=data.characters.map(({id})=>({id,portrait:portraits[id]}));
+addRecruitmentPortraits(rebuilt,portraitAssets);
+const manifest=JSON.parse(fs.readFileSync(path.join(dist,'recruitment/assets.json')));
+for(const [file,url] of portraitAssets){
+  assert.equal(manifest[file],url);
+  asset('./recruitment/'+file);
+  const png=fs.readFileSync(path.join(dist,'recruitment',file));
+  const minSize=file.endsWith('-full.png')?750:350;
+  assert.ok(png.readUInt32BE(16)>=minSize&&png.readUInt32BE(20)>=minSize,file+' resolution');
+}
+const portraitState={...state,route:'kai',laterPortraits:new Set(),expanded:new Set()};
+assert.equal(allPortraitsEra(catalog,portraitState),'original');
+for(const c of data.characters){
+  const expected=rebuilt.find(row=>row.id===c.id);
+  assert.equal(c.portrait,portraits[c.id]);
+  assert.equal(c.laterPortrait,expected.laterPortrait,c.name);
+  if(c.fixedLevel){
+    assert.equal(c.art,expected.art);
+    assert.equal(c.laterArt,expected.laterArt);
+    assert.notEqual(c.art,c.portrait);
+  }
+  assert.equal(portraitFor(c,portraitState).art,c.art);
+}
+const anatolia=find('Anatolia');
+portraitState.laterPortraits.add(anatolia.id);
+portraitState.expanded.add(anatolia.id);
+assert.equal(allPortraitsEra(catalog,portraitState),'mixed');
+assert.equal(portraitFor(find('Cai'),portraitState).art,find('Cai').art);
+assert.ok(listHTML(catalog,portraitState).includes(anatolia.laterPortrait));
+portraitState.laterPortraits=new Set(catalog.laterIds);
+assert.equal(allPortraitsEra(catalog,portraitState),'later');
+for(const c of data.characters){
+  const detail=characterDetails(c,catalog,portraitState);
+  assert.ok(detail.includes('src="'+(c.laterArt||c.laterPortrait||c.art)+'"'),c.name);
+  assert.equal(detail.includes('data-rg-era="later" aria-pressed="true"'),!!c.laterPortrait,c.name);
+  assert.equal(detail.includes('Only one portrait'),!c.laterPortrait,c.name);
+}
+for(const route of [...data.routes.map(r=>r.id),'special']){
+  const roster=listHTML(catalog,{...portraitState,route});
+  for(const c of visibleCharacters(catalog,{...portraitState,route})){
+    assert.ok(roster.includes('src="'+(c.laterPortrait||c.portrait)+'" class="rg-avatar"'),c.name+' on '+route);
+  }
+}
+console.log('Recruitment portraits: 46 later appearances, 21 single portraits and original DLC art verified.');
+assert.deepEqual(find('Anatolia').skills.map(s=>[s.name,s.level]),[
+  ['Celestial Flow',0],['Continuum',5],['Continuum+',20],['Meridian Expansion',35]
+]);
+assert.deepEqual(find('Eshmel').skills.map(s=>s.name),['Purifying Flash','Light of Salvation','Scorching Sun','Scorching Sun+']);
 const guzran=find('Guzran');
 assert.deepEqual(guzran.skills.map(s=>s.name),['Hot-Headed','Top Form','Top Form+']);
 assert.equal(guzran.aptitudes[0].rank,'D+');
@@ -146,8 +204,36 @@ Object.assign(state,{route:'special',status:'all',query:''});
 assert.deepEqual(visibleCharacters(catalog,state).filter(c=>c.update).map(c=>c.name),['Anna','Aurora','Smyrnos','Jurah']);
 assert.ok(visibleCharacters(catalog,state).some(c=>!c.update));
 assert.deepEqual([...controlsHTML(catalog,state).matchAll(/data-rg-route="([^"]+)"/g)].map(m=>m[1]),[...data.routes.map(r=>r.id),'special']);
-html(listHTML(catalog,state),'Special recruitment');
-assert.match(listHTML(catalog,state),/Lv. 42/);
+const specialList=listHTML(catalog,state);
+html(specialList,'Special recruitment');
+const specialClasses={
+  Eshmel:'Guardian','Hong Hua':'Ovate',Troy:'War Monk',Centurio:'Dreadnought',Bertrand:'Brigand',
+  Creek:'Bardinger',Nathan:'Bardinger',Orchel:'Bishop',Talimun:'Ovate',Anatolia:'Ovate',
+  Aswan:'Sniper',Tahonia:'Battlemaster',Klapka:'Guardian',Anna:'Elephant Rider',
+  Aurora:'The Trident',Smyrnos:'The Avatar',Jurah:'The Avatar'
+};
+const specialRows=[...specialList.matchAll(/<summary class="rg-summary-grid">([\s\S]*?)<\/summary>/g)];
+assert.equal(specialRows.length,Object.keys(specialClasses).length);
+for(const [,row] of specialRows){
+  const name=row.match(/<strong>(.*?)<\/strong>/)[1],job=specialClasses[name],c=find(name);
+  const cls=data.classes.find(item=>item.name===job);
+  assert.ok(cls?.icon && row.includes(cls.icon) && row.includes(job),name+' special class');
+  assert.match(row,/Lv\. \d+/,name);
+  assert.equal([...row.matchAll(/data-stat="\d"><small>\w+<\/small><b>\d+<\/b>/g)].length,9,name+' special stats');
+  const profile=characterDetails(c,catalog,state).split('class="rg-detail-tabs"')[0];
+  assert.ok(profile.includes(cls.icon) && profile.includes(job),name+' special profile class');
+  assert.ok(visibleCharacters(catalog,{...state,query:job}).includes(c),name+' class search');
+}
+const events=data.characters.map(c=>({name:c.name,special:c.special.map(({id,level})=>({id,level}))}));
+addSpecialLoadouts(events,id=>{assert.ok(catalog.classes.has(id));return id;});
+for(const c of events)for(const s of c.special){
+  assert.deepEqual(s.reference,find(c.name).special.find(entry=>entry.id===s.id).reference,c.name+' '+s.id);
+}
+const bertrandDetails=characterDetails(find('Bertrand'),catalog,state);
+assert.match(bertrandDetails,/Brigand[\s\S]*Sample · Lv\. 30[\s\S]*Warrior[\s\S]*Sample · Lv\. 40/);
+assert.match(specialList,/Sec\. 2 · Lv\. 42/);
+assert.equal((specialList.match(/Fixed · Lv\. 60/g)||[]).length,3);
+console.log('Special recruitment: all 17 classes, portraits, stats, class search and event-specific loadouts passed.');
 assert.equal(visibleCharacters(catalog,{...state,query:'神将'}).length,3);
 assert.deepEqual(visibleCharacters(catalog,{...state,query:'安娜'}).map(c=>c.name),['Anna']);
 assert.match(find('Nathan').special[0].joining,/Chapter 3 battle ends/);

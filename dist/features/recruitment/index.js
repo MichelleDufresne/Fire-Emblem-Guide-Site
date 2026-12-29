@@ -1,10 +1,10 @@
-import { createCatalog, controlsHTML, listHTML, characterDetails, learnableHTML } from './view.js';
+import { createCatalog, controlsHTML, listHTML, characterDetails, learnableHTML, portraitFor, allPortraitsEra } from './view.js';
 
-const state={route:'kai',query:'',status:'all',maxRenown:'',playthrough:'first',expanded:new Set(),allLevels:new Set(),detailTabs:new Map(),learningOptions:new Map()};
+const state={route:'kai',query:'',status:'all',maxRenown:'',playthrough:'first',expanded:new Set(),allLevels:new Set(),detailTabs:new Map(),learningOptions:new Map(),laterPortraits:new Set()};
 let catalog,loading;
 function load(){
   if(catalog)return Promise.resolve(catalog);
-  if(!loading)loading=fetch('./recruitment/data.json?v=20261219-2').then(response=>{if(!response.ok)throw Error('Recruitment data could not be loaded.');return response.json();}).then(data=>catalog=createCatalog(data)).catch(error=>{loading=null;throw error;});
+  if(!loading)loading=fetch('./recruitment/data.json?v=1.3.1-special').then(response=>{if(!response.ok)throw Error('Recruitment data could not be loaded.');return response.json();}).then(data=>catalog=createCatalog(data)).catch(error=>{loading=null;throw error;});
   return loading;
 }
 export function mountRecruitment(root){
@@ -16,7 +16,7 @@ export function mountRecruitment(root){
   function draw(){root.innerHTML=controlsHTML(catalog,state)+'<div class="rg-results">'+listHTML(catalog,state)+'</div>';}
   function reset(){Object.assign(state,{query:'',status:'all',maxRenown:'',playthrough:'first'});draw();}
   function redrawDetail(row,attribute,value,learningOnly=false){
-    const c=catalog.data.characters.find(c=>c.id===row.dataset.rgCharacter),y=window.scrollY;
+    const c=catalog.characters.get(row.dataset.rgCharacter),y=window.scrollY;
     const current=document.activeElement,selection=current?.matches('[data-rg-skill-search]')?[current.selectionStart,current.selectionEnd]:null;
     if(learningOnly)row.querySelector('.rg-learning').outerHTML=learnableHTML(c,catalog,state);
     else row.querySelector('.rg-detail-host').innerHTML=characterDetails(c,catalog,state);
@@ -29,8 +29,35 @@ export function mountRecruitment(root){
     state.learningOptions.set(id,{...state.learningOptions.get(id),...change});
     redrawDetail(row,attribute,value,true);
   }
+  function markEra(scope,era){
+    for(const button of scope.querySelectorAll('[data-rg-era]')){
+      button.setAttribute('aria-pressed',String(button.dataset.rgEra===era));
+    }
+  }
+  function changePortraits(button){
+    const row=button.closest('[data-rg-character]'),later=button.dataset.rgEra==='later';
+    const ids=row?[row.dataset.rgCharacter]:catalog.laterIds;
+    for(const id of ids){
+      if(later)state.laterPortraits.add(id);
+      else state.laterPortraits.delete(id);
+    }
+    // Keep open skill panels, focus and scroll in place, including collapsed rows with cached details.
+    for(const entry of row?[row]:root.querySelectorAll('[data-rg-character]')){
+      const c=catalog.characters.get(entry.dataset.rgCharacter);
+      if(!c.laterPortrait)continue;
+      const {era,thumbnail,art,alt}=portraitFor(c,state);
+      for(const image of entry.querySelectorAll('.rg-avatar,.rg-profile-art img')){
+        const src=image.classList.contains('rg-avatar')?thumbnail:art;
+        if(image.getAttribute('src')!==src){image.src=src;image.alt=alt;}
+      }
+      markEra(entry,era);
+    }
+    markEra(root.querySelector('.rg-all-portraits'),allPortraitsEra(catalog,state));
+  }
   function bind(){
     root.addEventListener('click',event=>{
+      const era=event.target.closest('[data-rg-era]');
+      if(era){changePortraits(era);return;}
       const detailTab=event.target.closest('[data-rg-detail-tab]');
       if(detailTab){const row=detailTab.closest('[data-rg-character]');state.detailTabs.set(row.dataset.rgCharacter,detailTab.dataset.rgDetailTab);redrawDetail(row,'data-rg-detail-tab',detailTab.dataset.rgDetailTab);return;}
       const skill=event.target.closest('[data-rg-skill]');
@@ -54,7 +81,7 @@ export function mountRecruitment(root){
       if(event.target.matches('[data-rg-playthrough]')){state.playthrough=event.target.value;results();}
       if(event.target.matches('[data-rg-levels]')){
         const id=event.target.dataset.rgLevels;event.target.checked?state.allLevels.add(id):state.allLevels.delete(id);
-        const row=event.target.closest('[data-rg-character]'),c=catalog.data.characters.find(c=>c.id===id),y=window.scrollY;
+        const row=event.target.closest('[data-rg-character]'),c=catalog.characters.get(id),y=window.scrollY;
         row.querySelector('.rg-detail-host').innerHTML=characterDetails(c,catalog,state);
         row.querySelector('[data-rg-levels]').focus({preventScroll:true});window.scrollTo({top:y,behavior:'instant'});
       }
@@ -62,7 +89,7 @@ export function mountRecruitment(root){
     root.addEventListener('toggle',event=>{
       const row=event.target;if(!row.matches('[data-rg-character]')||!row.isConnected)return;
       const id=row.dataset.rgCharacter;
-      if(row.open){state.expanded.add(id);const host=row.querySelector('.rg-detail-host');if(!host.hasChildNodes())host.innerHTML=characterDetails(catalog.data.characters.find(c=>c.id===id),catalog,state);}
+      if(row.open){state.expanded.add(id);const host=row.querySelector('.rg-detail-host');if(!host.hasChildNodes())host.innerHTML=characterDetails(catalog.characters.get(id),catalog,state);}
       else state.expanded.delete(id);
     },{capture:true,signal:controller.signal});
     root.addEventListener('keydown',event=>{
