@@ -4,7 +4,7 @@ const state={route:'kai',query:'',status:'all',maxRenown:'',playthrough:'first',
 let catalog,loading;
 function load(){
   if(catalog)return Promise.resolve(catalog);
-  if(!loading)loading=fetch('./recruitment/data.json?v=1.3.1-special').then(response=>{if(!response.ok)throw Error('Recruitment data could not be loaded.');return response.json();}).then(data=>catalog=createCatalog(data)).catch(error=>{loading=null;throw error;});
+  if(!loading)loading=fetch('./recruitment/data.json?v=1.3.1-framing').then(response=>{if(!response.ok)throw Error('Recruitment data could not be loaded.');return response.json();}).then(data=>catalog=createCatalog(data)).catch(error=>{loading=null;throw error;});
   return loading;
 }
 export function mountRecruitment(root){

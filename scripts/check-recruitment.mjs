@@ -110,12 +110,24 @@ const portraitAssets=new Map();
 const rebuilt=data.characters.map(({id})=>({id,portrait:portraits[id]}));
 addRecruitmentPortraits(rebuilt,portraitAssets);
 const manifest=JSON.parse(fs.readFileSync(path.join(dist,'recruitment/assets.json')));
+const frameCSS=fs.readFileSync(path.join(dist,'features/recruitment/recruitment.css'),'utf8');
+const frames=new Map([...frameCSS.matchAll(/img\[src\$="\/([^"]+)"\]\s*\{([^}]+)\}/g)].map(([,name,css])=>[name,css]));
 for(const [file,url] of portraitAssets){
   assert.equal(manifest[file],url);
   asset('./recruitment/'+file);
   const png=fs.readFileSync(path.join(dist,'recruitment',file));
   const minSize=file.endsWith('-full.png')?750:350;
   assert.ok(png.readUInt32BE(16)>=minSize&&png.readUInt32BE(20)>=minSize,file+' resolution');
+  if(file.includes('-later')){
+    const css=frames.get(path.basename(file));
+    assert.ok(css,file+' has no frame');
+    const ratio=key=>parseFloat(css.split('--rg-'+key+':')[1])/100;
+    const height=ratio('height'),width=height*png.readUInt32BE(16)/png.readUInt32BE(20);
+    const focus=ratio('focus'),top=ratio('top');
+    // No exposed cut edges. The square profile is wider than the thumbnail.
+    assert.ok(Math.min(focus,1-focus)*width>=0.499 && top+height>=1,file+' frame bounds');
+    assert.ok(top<=0.04 && top>=-0.2 && height<=2.1,file+' framing scale');
+  }
 }
 const portraitState={...state,route:'kai',laterPortraits:new Set(),expanded:new Set()};
 assert.equal(allPortraitsEra(catalog,portraitState),'original');
@@ -123,14 +135,17 @@ for(const c of data.characters){
   const expected=rebuilt.find(row=>row.id===c.id);
   assert.equal(c.portrait,portraits[c.id]);
   assert.equal(c.laterPortrait,expected.laterPortrait,c.name);
+  assert.equal(c.laterArt,expected.laterArt,c.name);
   if(c.fixedLevel){
     assert.equal(c.art,expected.art);
-    assert.equal(c.laterArt,expected.laterArt);
     assert.notEqual(c.art,c.portrait);
   }
   assert.equal(portraitFor(c,portraitState).art,c.art);
 }
 const anatolia=find('Anatolia');
+for(const name of ['Bonaventure','Cai','Diego','Goliath','Jurah','Simon']){
+  assert.ok(find(name).laterArt?.endsWith('-later-full.png'),name+' needs uncropped artwork');
+}
 portraitState.laterPortraits.add(anatolia.id);
 portraitState.expanded.add(anatolia.id);
 assert.equal(allPortraitsEra(catalog,portraitState),'mixed');
@@ -146,6 +161,7 @@ for(const c of data.characters){
 }
 for(const route of [...data.routes.map(r=>r.id),'special']){
   const roster=listHTML(catalog,{...portraitState,route});
+  assert.equal((roster.match(/class="rg-avatar-frame"/g)||[]).length,visibleCharacters(catalog,{...portraitState,route}).length);
   for(const c of visibleCharacters(catalog,{...portraitState,route})){
     assert.ok(roster.includes('src="'+(c.laterPortrait||c.portrait)+'" class="rg-avatar"'),c.name+' on '+route);
   }

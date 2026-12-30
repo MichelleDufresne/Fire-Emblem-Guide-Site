@@ -49,10 +49,20 @@ const later = {
   'ultand': '6/6e/Medium_portrait_ultand_02_fe18.png',
   'ursula': '9/97/Medium_portrait_ursula_02_fe18.png',
 };
+// The square icons crop the tops of these characters' hair or headwear.
+// Use the original busts when showing their larger profile portraits.
+const laterArt = {
+  bonaventure: '5/59/Portrait_bonaventure_02_fe18.png',
+  cai: '0/0b/Portrait_cai_03_fe18.png',
+  diego: 'a/a7/Portrait_diego_02_fe18.png',
+  goliath: '1/19/Portrait_goliath_02_fe18.png',
+  jurah: 'f/ff/Portrait_jurah_02_fe18.png',
+  simon: '8/85/Portrait_simon_02_fe18.png',
+};
 const dlc = {
   aurora: { portrait: '9/97/Medium_portrait_aurora_fe18.png', art: '5/57/Portrait_aurora_fe18.png' },
   smyrnos: { portrait: '0/0e/Medium_portrait_smyrnos_fe18.png', art: '2/26/Portrait_smyrnos_fe18.png' },
-  jurah: { portrait: 'a/a4/Medium_portrait_jurah_fe18.png', art: '5/59/Portrait_jurah_fe18.png', laterArt: 'f/ff/Portrait_jurah_02_fe18.png' },
+  jurah: { portrait: 'a/a4/Medium_portrait_jurah_fe18.png', art: '5/59/Portrait_jurah_fe18.png' },
 };
 
 export function addRecruitmentPortraits(characters, assets) {
@@ -64,10 +74,10 @@ export function addRecruitmentPortraits(characters, assets) {
   for (const c of characters) {
     const slug = c.portrait.split('/').pop().split('.')[0];
     if (later[slug]) c.laterPortrait = register(slug + '-later', later[slug]);
+    if (laterArt[slug]) c.laterArt = register(slug + '-later-full', laterArt[slug]);
     const hd = dlc[slug];
     if (!hd) continue;
     c.portrait = register(slug, hd.portrait);
     c.art = register(slug + '-full', hd.art);
-    if (hd.laterArt) c.laterArt = register(slug + '-later-full', hd.laterArt);
   }
 }
